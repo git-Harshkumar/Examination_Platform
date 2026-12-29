@@ -1,103 +1,105 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { startExam, submitExam, getMyResultById } from '../../api/exam.api';
+import AppShell from '../../component/AppShell';
+import ExamResultDetailView, {
+  type ResultResponseItem,
+  type ResultSummary,
+} from '../../component/ExamResultDetailView';
+import { fmtClock, fmtDuration } from '../../lib/format';
 
-// ── Interfaces ─────────────────────────────────────────────
-interface Option  { id: number; content: string; }
+interface Option { id: number; content: string; }
 interface Question {
-  id: number; content: string; type: string;
-  marks: number; order_no: number; options: Option[];
+  id: number;
+  content: string;
+  type: string;
+  marks: number;
+  order_no: number;
+  options: Option[];
 }
 interface ExamInfo { id: number; title: string; duration_mins: number; }
-interface Answer   { question_id: number; selected_option_id: number | null; }
 
-interface ResponseItem {
-  question_id: number;
-  question: string;
-  marks: number;
-  selected_answer: string | null;
-  correct_answer: string;
-  is_correct: boolean;
-}
-interface ResultDetail {
-  id: number;
-  exam_title: string;
-  score: number;
-  total_marks: number;
-  percentage: string;
-  submitted_at: string | null;
-  responses: ResponseItem[];
-}
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
-// ── Main Component ─────────────────────────────────────────
 const AttemptExam = () => {
   const { examId } = useParams<{ examId: string }>();
-  const navigate   = useNavigate();
+  const navigate = useNavigate();
+  const { user } = useAuth();
 
-  // Exam state
-  const [exam,      setExam]      = useState<ExamInfo | null>(null);
+  const [exam, setExam] = useState<ExamInfo | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [answers,   setAnswers]   = useState<Record<number, number>>({});
-  const [resultId,  setResultId]  = useState<number | null>(null);
-  const [current,   setCurrent]   = useState<number>(0);
-  const [timeLeft,  setTimeLeft]  = useState<number>(0);
-  const [loading,   setLoading]   = useState<boolean>(true);
-  const [submitting,setSubmitting]= useState<boolean>(false);
-  const [error,     setError]     = useState<string>('');
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [marked, setMarked] = useState<number[]>([]);
+  const [resultId, setResultId] = useState<number | null>(null);
+  const [current, setCurrent] = useState<number>(0);
+  const [timeLeft, setTimeLeft] = useState<number>(0);
+  const [timerStarted, setTimerStarted] = useState<boolean>(false);
+  const [timeExpired, setTimeExpired] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
+  const [confirmOpen, setConfirmOpen] = useState<boolean>(false);
 
   // Post-submission state
-  const [submitted,     setSubmitted]     = useState<boolean>(false);
-  const [finalScore,    setFinalScore]    = useState<number>(0);
-  const [resultDetail,  setResultDetail]  = useState<ResultDetail | null>(null);
+  const [submitted, setSubmitted] = useState<boolean>(false);
+  const [finalScore, setFinalScore] = useState<number>(0);
+  const [resultDetail, setResultDetail] = useState<ResultSummary | null>(null);
+  const [resultResponses, setResultResponses] = useState<ResultResponseItem[]>([]);
   const [loadingResult, setLoadingResult] = useState<boolean>(false);
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autoSubmittedRef = useRef(false);
 
-  // ── Submit handler ─────────────────────────────────────────
-  const handleSubmit = useCallback(async (auto = false) => {
+  // ── Submit ────────────────────────────────────────────────
+  const handleSubmit = useCallback(async () => {
     if (!resultId || submitting) return;
-    if (!auto && !window.confirm('Submit exam? You cannot change answers after this.')) return;
-
-    if (timerRef.current) clearInterval(timerRef.current);
+    setConfirmOpen(false);
     setSubmitting(true);
     try {
-      const formattedAnswers: Answer[] = questions.map(q => ({
-        question_id:        q.id,
+      const formattedAnswers = questions.map((q) => ({
+        question_id: q.id,
         selected_option_id: answers[q.id] ?? null,
       }));
       const res = await submitExam(Number(examId), { result_id: resultId, answers: formattedAnswers });
       setFinalScore(res.data.score);
       setSubmitted(true);
 
-      // Fetch detailed result with per-question breakdown
       setLoadingResult(true);
       try {
         const detail = await getMyResultById(resultId);
-        setResultDetail({ ...detail.data.result, responses: detail.data.responses });
-      } catch { /* show basic score if detail fetch fails */ }
-      finally { setLoadingResult(false); }
-
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to submit exam');
+        setResultDetail(detail.data.result);
+        setResultResponses(detail.data.responses ?? []);
+      } catch {
+        /* fall back to the score returned by submit */
+      } finally {
+        setLoadingResult(false);
+      }
+    } catch (err: unknown) {
+      const message =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(message || 'Failed to submit the examination. Try again.');
       setSubmitting(false);
     }
   }, [resultId, submitting, questions, answers, examId]);
 
-  // ── Load exam on mount ─────────────────────────────────────
+  // ── Load examination ──────────────────────────────────────
   useEffect(() => {
     const init = async () => {
       try {
         const res = await startExam(Number(examId));
         if (!res.data.exam) {
-          setError('Exam data not found. Please go back and try again.');
+          setError('Examination data not found. Return to the dashboard and try again.');
           return;
         }
         setExam(res.data.exam);
         setQuestions(res.data.questions ?? []);
         setResultId(res.data.result_id);
         setTimeLeft(res.data.exam.duration_mins * 60);
-      } catch (err: any) {
-        setError(err.response?.data?.message || 'Failed to load exam');
+        setTimerStarted(true);
+      } catch (err: unknown) {
+        const message =
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+        setError(message || 'Failed to load the examination.');
       } finally {
         setLoading(false);
       }
@@ -105,395 +107,391 @@ const AttemptExam = () => {
     init();
   }, [examId]);
 
-  // ── Countdown timer ────────────────────────────────────────
+  // ── Countdown ─────────────────────────────────────────────
   useEffect(() => {
-    if (!exam || timeLeft <= 0 || submitted) return;
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current!); handleSubmit(true); return 0; }
-        return t - 1;
-      });
+    if (!timerStarted || submitted || loading) return;
+    const id = setInterval(() => {
+      setTimeLeft((t) => (t > 0 ? t - 1 : 0));
     }, 1000);
-    return () => clearInterval(timerRef.current!);
-  }, [exam, submitted, handleSubmit]);
+    return () => clearInterval(id);
+  }, [timerStarted, submitted, loading]);
 
-  const formatTime = (secs: number): string => {
-    const m = Math.floor(secs / 60).toString().padStart(2, '0');
-    const s = (secs % 60).toString().padStart(2, '0');
-    return `${m}:${s}`;
+  // Auto-submit when the clock runs out.
+  useEffect(() => {
+    if (!timerStarted || submitted || loading || autoSubmittedRef.current) return;
+    if (timeLeft === 0) {
+      autoSubmittedRef.current = true;
+      setTimeExpired(true);
+      void handleSubmit();
+    }
+  }, [timeLeft, timerStarted, submitted, loading, handleSubmit]);
+
+  const answeredCount = Object.keys(answers).length;
+  const total = questions.length;
+  const unansweredNumbers = questions
+    .map((q, i) => (answers[q.id] === undefined ? i + 1 : 0))
+    .filter((n) => n > 0);
+  const markedNumbers = questions
+    .map((q, i) => (marked.includes(q.id) ? i + 1 : 0))
+    .filter((n) => n > 0);
+  const totalMarks = questions.reduce((sum, q) => sum + Number(q.marks || 0), 0);
+
+  const isMarked = (q: Question | undefined) => !!q && marked.includes(q.id);
+
+  const goTo = (index: number) => setCurrent(Math.min(Math.max(index, 0), Math.max(total - 1, 0)));
+
+  const toggleMark = () => {
+    const q = questions[current];
+    if (!q) return;
+    setMarked((prev) => (prev.includes(q.id) ? prev.filter((id) => id !== q.id) : [...prev, q.id]));
   };
 
-  // ── Download Scorecard as PDF ──────────────────────────────
-  const downloadScorecard = () => {
-    if (!resultDetail) return;
-    const pct   = Number(resultDetail.percentage);
-    const pass  = pct >= 50;
-    const color = pct >= 75 ? '#166534' : pct >= 50 ? '#854d0e' : '#dc2626';
-    const bg    = pct >= 75 ? '#dcfce7' : pct >= 50 ? '#fef9c3' : '#fef2f2';
-
-    const rows = resultDetail.responses.map((r, i) => `
-      <tr style="border-bottom:1px solid #e5e7eb;background:${r.is_correct ? '#f0fdf4' : '#fef2f2'}">
-        <td style="padding:10px 12px;font-weight:600;color:#6b7280">${i + 1}</td>
-        <td style="padding:10px 12px">${r.question}</td>
-        <td style="padding:10px 12px;color:${r.is_correct ? '#166534' : '#dc2626'}">
-          ${r.selected_answer || '<em style="color:#9ca3af">Not answered</em>'}
-        </td>
-        <td style="padding:10px 12px;color:#166534;font-weight:500">${r.correct_answer}</td>
-        <td style="padding:10px 12px;text-align:center">
-          <span style="background:${r.is_correct ? '#dcfce7' : '#fef2f2'};color:${r.is_correct ? '#166534' : '#dc2626'};
-                padding:2px 10px;border-radius:20px;font-size:12px;font-weight:600">
-            ${r.is_correct ? '✓ Correct' : '✗ Wrong'}
-          </span>
-        </td>
-        <td style="padding:10px 12px;text-align:center;color:#4f46e5;font-weight:600">${r.marks}</td>
-      </tr>
-    `).join('');
-
-    const html = `<!DOCTYPE html>
-<html><head><meta charset="UTF-8">
-<title>Scorecard – ${resultDetail.exam_title}</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1f2937; background: #fff; padding: 40px; }
-  .header { text-align: center; margin-bottom: 32px; border-bottom: 2px solid #e5e7eb; padding-bottom: 24px; }
-  .header h1 { font-size: 28px; font-weight: 700; color: #111827; }
-  .header p  { color: #6b7280; margin-top: 4px; font-size: 14px; }
-  .score-box { display: flex; justify-content: center; gap: 24px; margin: 24px 0; flex-wrap: wrap; }
-  .score-card { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px 32px;
-    text-align: center; min-width: 140px; }
-  .score-big  { font-size: 36px; font-weight: 800; }
-  .score-label{ font-size: 12px; color: #6b7280; text-transform: uppercase; letter-spacing: .05em; margin-top: 4px; }
-  .badge { display: inline-block; padding: 6px 20px; border-radius: 24px; font-size: 16px;
-    font-weight: 700; background: ${bg}; color: ${color}; margin: 8px 0 24px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  thead th { background: #f1f5f9; padding: 12px; text-align: left; font-size: 12px;
-    text-transform: uppercase; letter-spacing: .05em; color: #374151; }
-  @media print {
-    body { padding: 20px; }
-    button { display: none !important; }
-    .no-print { display: none !important; }
-  }
-</style>
-</head>
-<body>
-  <div class="header">
-    <h1>📋 Exam Scorecard</h1>
-    <p>${resultDetail.exam_title}</p>
-    <p style="margin-top:6px;font-size:12px;color:#9ca3af">
-      Submitted: ${resultDetail.submitted_at ? new Date(resultDetail.submitted_at).toLocaleString() : 'Just now'}
-    </p>
-  </div>
-
-  <div style="text-align:center">
-    <div class="badge">${pass ? ' PASSED' : ' FAILED'}</div>
-  </div>
-
-  <div class="score-box">
-    <div class="score-card">
-      <div class="score-big" style="color:${color}">${resultDetail.percentage}%</div>
-      <div class="score-label">Percentage</div>
-    </div>
-    <div class="score-card">
-      <div class="score-big" style="color:#4f46e5">${resultDetail.score} / ${resultDetail.total_marks}</div>
-      <div class="score-label">Marks Obtained</div>
-    </div>
-    <div class="score-card">
-      <div class="score-big" style="color:#22c55e">${resultDetail.responses.filter(r => r.is_correct).length}</div>
-      <div class="score-label">Correct Answers</div>
-    </div>
-    <div class="score-card">
-      <div class="score-big" style="color:#ef4444">${resultDetail.responses.filter(r => !r.is_correct).length}</div>
-      <div class="score-label">Wrong / Skipped</div>
-    </div>
-  </div>
-
-  <h2 style="font-size:16px;font-weight:700;margin:28px 0 12px;color:#111827">Answer Sheet</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>#</th><th>Question</th><th>Your Answer</th>
-        <th>Correct Answer</th><th>Result</th><th>Marks</th>
-      </tr>
-    </thead>
-    <tbody>${rows}</tbody>
-  </table>
-
-  <div style="margin-top:32px;text-align:center;color:#9ca3af;font-size:12px;border-top:1px solid #e5e7eb;padding-top:16px">
-    Online Examination System &nbsp;·&nbsp; Generated ${new Date().toLocaleString()}
-  </div>
-</body></html>`;
-
-    const win = window.open('', '_blank', 'width=900,height=700');
-    if (!win) { alert('Please allow popups to download the scorecard.'); return; }
-    win.document.write(html);
-    win.document.close();
-    win.onload = () => { win.print(); };
+  const clearResponse = () => {
+    const q = questions[current];
+    if (!q) return;
+    setAnswers((prev) => {
+      const next = { ...prev };
+      delete next[q.id];
+      return next;
+    });
   };
 
-  // ── Result Screen (shown after submission) ─────────────────
+  const saveAndNext = () => {
+    if (current < total - 1) goTo(current + 1);
+  };
+
+  const timerClass = timeLeft <= 60 ? 'timer is-critical' : timeLeft <= 300 ? 'timer is-warn' : 'timer';
+
+  // ── Post-submission ───────────────────────────────────────
   if (submitted) {
-    const pct   = resultDetail ? Number(resultDetail.percentage) : 0;
-    const pass  = pct >= 50;
-    const color = pct >= 75 ? '#166534' : pct >= 50 ? '#854d0e' : '#dc2626';
-    const bg    = pct >= 75 ? '#dcfce7' : pct >= 50 ? '#fef9c3' : '#fef2f2';
-    const total = questions.reduce((a, q) => a + q.marks, 0);
-
+    if (resultDetail) {
+      return (
+        <AppShell active="results">
+          <div className="container">
+            <ExamResultDetailView
+              result={resultDetail}
+              responses={resultResponses}
+              onAllResults={() => navigate('/student/results')}
+              onDashboard={() => navigate('/student')}
+            />
+          </div>
+        </AppShell>
+      );
+    }
     return (
-      <div style={rs.page}>
-        {/* Score summary card */}
-        <div style={rs.summaryCard}>
-          <div style={rs.examName}>{exam?.title}</div>
-          {loadingResult ? (
-            <p style={{ color: '#6b7280', margin: '1rem 0' }}>Loading your results…</p>
-          ) : (
-            <>
-              <div style={{ ...rs.pctBig, color }}>{resultDetail?.percentage ?? '—'}%</div>
-              <div style={{ ...rs.badge, background: bg, color }}>
-                {pass ? ' You Passed!' : ' Better luck next time'}
-              </div>
-              <div style={rs.statsRow}>
-                <div style={rs.statBox}>
-                  <span style={{ ...rs.statNum, color: '#4f46e5' }}>
-                    {resultDetail?.score ?? finalScore} / {resultDetail?.total_marks ?? total}
-                  </span>
-                  <span style={rs.statLabel}>Marks</span>
-                </div>
-                {resultDetail && (
-                  <>
-                    <div style={rs.statBox}>
-                      <span style={{ ...rs.statNum, color: '#22c55e' }}>
-                        {resultDetail.responses.filter(r => r.is_correct).length}
-                      </span>
-                      <span style={rs.statLabel}>Correct</span>
-                    </div>
-                    <div style={rs.statBox}>
-                      <span style={{ ...rs.statNum, color: '#ef4444' }}>
-                        {resultDetail.responses.filter(r => !r.is_correct).length}
-                      </span>
-                      <span style={rs.statLabel}>Wrong / Skipped</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </>
+      <AppShell active="results">
+        <div className="container container-narrow" style={{ paddingTop: 24 }}>
+          {timeExpired && (
+            <div className="notice notice-warn">
+              Time expired. The examination was submitted automatically with the answers recorded so far.
+            </div>
           )}
-
-          {/* Action buttons */}
-          <div style={rs.btnRow}>
-            {resultDetail && (
-              <button style={rs.btnDownload} onClick={downloadScorecard}>
-                ⬇ Download Scorecard & Answer Sheet (PDF)
+          <div className="panel">
+            <div className="panel-head">
+              <span className="panel-title">Examination submitted</span>
+            </div>
+            <div className="panel-body">
+              <p style={{ marginBottom: 12 }}>
+                {exam?.title ?? 'Examination'} was submitted successfully.
+              </p>
+              <p className="mono" style={{ fontSize: 22, fontWeight: 700 }}>
+                {finalScore} / {totalMarks} marks
+              </p>
+              {loadingResult && <p className="hint" style={{ marginTop: 8 }}>Loading the full answer sheet…</p>}
+            </div>
+            <div className="panel-foot">
+              <button type="button" className="btn" onClick={() => navigate('/student/results')}>
+                My results
               </button>
-            )}
-            <button style={rs.btnBack} onClick={() => navigate('/student/results')}>
-              📊 View All Results
-            </button>
-            <button style={rs.btnHome} onClick={() => navigate('/student')}>
-              🏠 Back to Dashboard
-            </button>
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/student')}>
+                Back to examinations
+              </button>
+            </div>
           </div>
         </div>
+      </AppShell>
+    );
+  }
 
-        {/* Per-question answer review */}
-        {resultDetail && (
-          <div style={rs.reviewSection}>
-            <h2 style={rs.reviewTitle}>Answer Review</h2>
-            {resultDetail.responses.map((r, i) => (
-              <div key={r.question_id} style={{
-                ...rs.responseCard,
-                borderLeft: `4px solid ${r.is_correct ? '#22c55e' : '#ef4444'}`,
-              }}>
-                <div style={rs.responseTop}>
-                  <span style={rs.qNum}>Q{i + 1}</span>
-                  <span style={rs.qMarks}>{r.marks} mark{r.marks > 1 ? 's' : ''}</span>
-                  <span style={{
-                    ...rs.resultBadge,
-                    background: r.is_correct ? '#dcfce7' : '#fef2f2',
-                    color:      r.is_correct ? '#166534' : '#dc2626',
-                  }}>
-                    {r.is_correct ? '✓ Correct' : '✗ Wrong'}
-                  </span>
-                </div>
-
-                <p style={rs.qText}>{r.question}</p>
-
-                <div style={rs.answerGrid}>
-                  <div style={rs.answerBox}>
-                    <span style={rs.answerLabel}>Your Answer</span>
-                    <span style={{
-                      ...rs.answerVal,
-                      color: r.is_correct ? '#166534' : (r.selected_answer ? '#dc2626' : '#9ca3af'),
-                      fontStyle: r.selected_answer ? 'normal' : 'italic',
-                    }}>
-                      {r.selected_answer || 'Not answered'}
-                    </span>
-                  </div>
-                  {!r.is_correct && (
-                    <div style={rs.answerBox}>
-                      <span style={rs.answerLabel}>Correct Answer</span>
-                      <span style={{ ...rs.answerVal, color: '#166534', fontWeight: 600 }}>
-                        {r.correct_answer}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+  if (loading) {
+    return (
+      <div className="exam-shell">
+        <div className="loading-state" style={{ marginTop: 60 }}>
+          <div className="spinner" />
+          Preparing the examination…
+        </div>
       </div>
     );
   }
 
-  // ── Exam UI ────────────────────────────────────────────────
-  const timerColor = timeLeft < 60 ? '#dc2626' : timeLeft < 300 ? '#f59e0b' : '#166534';
-  const answered   = Object.keys(answers).length;
-  const total      = questions.length;
-  const progress   = total > 0 ? (answered / total) * 100 : 0;
-
-  if (loading) return <div style={s.center}>Loading exam…</div>;
-  if (error)   return <div style={s.center}><p style={{ color: '#dc2626' }}>{error}</p></div>;
+  if (error || !exam || total === 0) {
+    return (
+      <AppShell active="results">
+        <div className="container container-narrow" style={{ paddingTop: 24 }}>
+          <div className="notice notice-error">{error || 'This examination has no questions.'}</div>
+          <button type="button" className="btn" onClick={() => navigate('/student')}>
+            Back to examinations
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
 
   const q = questions[current];
 
   return (
-    <div style={s.page}>
-      {/* Top bar */}
-      <div style={s.topBar}>
-        <div>
-          <h2 style={s.examTitle}>{exam?.title}</h2>
-          <p style={s.progress}>{answered} of {total} answered</p>
+    <div className="exam-shell">
+      {/* Examination header — title, candidate, persistent timer */}
+      <header className="exam-bar">
+        <div className="exam-bar-left">
+          <span className="exam-code">Paper&nbsp;{String(exam.id).padStart(3, '0')}</span>
+          <div style={{ minWidth: 0 }}>
+            <h1>{exam.title}</h1>
+            <div className="candidate">
+              Candidate: {user?.name ?? '—'} · Duration {fmtDuration(exam.duration_mins)}
+            </div>
+          </div>
         </div>
-        <div style={{ ...s.timer, color: timerColor }}>⏱ {formatTime(timeLeft)}</div>
+        <div className={timerClass} role="timer" aria-live="off">
+          <div>
+            <div className="timer-label">Time remaining</div>
+            <div className="timer-value">{fmtClock(timeLeft)}</div>
+          </div>
+        </div>
+      </header>
+
+      <div className="exam-strip">
+        <span className="item">
+          Question <strong>{current + 1}</strong> of <strong>{total}</strong>
+        </span>
+        <span className="item">
+          Answered <strong>{answeredCount}</strong>
+        </span>
+        <span className="item">
+          Not answered <strong>{total - answeredCount}</strong>
+        </span>
+        <span className="item">
+          Marked for review <strong>{marked.length}</strong>
+        </span>
+        <span className="item spacer">
+          Maximum marks <strong>{totalMarks}</strong>
+        </span>
       </div>
 
-      {/* Progress bar */}
-      <div style={s.progressBar}>
-        <div style={{ ...s.progressFill, width: `${progress}%` }} />
-      </div>
+      <div className="exam-body">
+        <div className="exam-main">
+          {error && <div className="notice notice-error">{error}</div>}
 
-      {/* Question navigator */}
-      <div style={s.navigator}>
-        {questions.map((_, i) => (
-          <button key={i}
-            style={{
-              ...s.navBtn,
-              ...(i === current              ? s.navBtnActive   : {}),
-              ...(answers[questions[i].id]   ? s.navBtnAnswered : {}),
-            }}
-            onClick={() => setCurrent(i)}
-          >
-            {i + 1}
-          </button>
-        ))}
-      </div>
+          <section className="q-panel">
+            <div className="q-panel-head">
+              <span className="q-index">
+                Question {current + 1} of {total}
+              </span>
+              <span className="q-marks">
+                Marks: <strong>{q?.marks ?? 0}</strong> · Single correct answer
+              </span>
+            </div>
 
-      {/* Question card */}
-      {q && (
-        <div style={s.questionCard}>
-          <div style={s.questionMeta}>
-            <span style={s.questionNum}>Question {current + 1} of {total}</span>
-            <span style={s.marks}>{q.marks} mark{q.marks > 1 ? 's' : ''}</span>
+            <div className="q-panel-body">
+              <p className="q-text">{q?.content}</p>
+
+              <div className="options" role="radiogroup" aria-label={`Question ${current + 1} options`}>
+                {q?.options?.map((opt, oi) => {
+                  const selected = answers[q.id] === opt.id;
+                  return (
+                    <label key={opt.id} className={selected ? 'option option-selected' : 'option'}>
+                      <input
+                        type="radio"
+                        name={`q-${q.id}`}
+                        value={opt.id}
+                        checked={selected}
+                        onChange={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.id }))}
+                      />
+                      <span className="option-key">{LETTERS[oi] ?? oi + 1}</span>
+                      <span className="option-text">{opt.content}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="q-actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={current === 0}
+                onClick={() => goTo(current - 1)}
+              >
+                Previous
+              </button>
+              <button type="button" className="btn" onClick={clearResponse}>
+                Clear response
+              </button>
+              <button type="button" className="btn" onClick={toggleMark}>
+                {isMarked(q) ? 'Unmark review' : 'Mark for review'}
+              </button>
+              <span className="grow" />
+              {current < total - 1 ? (
+                <button type="button" className="btn btn-primary" onClick={saveAndNext}>
+                  Save &amp; next
+                </button>
+              ) : (
+                <button type="button" className="btn btn-primary" onClick={() => setConfirmOpen(true)}>
+                  Review &amp; submit
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Question navigator */}
+        <aside className="exam-side">
+          <div className="side-block">
+            <div className="palette-title">Question navigator</div>
+            <div className="palette">
+              {questions.map((item, i) => {
+                const isAnswered = answers[item.id] !== undefined;
+                const isMarkedItem = marked.includes(item.id);
+                const classes = [
+                  'pal',
+                  isAnswered ? 'pal-answered' : '',
+                  isMarkedItem ? 'pal-marked' : '',
+                  i === current ? 'pal-current' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={classes}
+                    onClick={() => goTo(i)}
+                    aria-current={i === current ? 'true' : undefined}
+                    title={`Question ${i + 1} — ${isAnswered ? 'answered' : 'not answered'}${
+                      isMarkedItem ? ', marked for review' : ''
+                    }`}
+                  >
+                    {i + 1}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="legend">
+              <div className="legend-item">
+                <span className="legend-swatch answered" /> Answered
+                <span className="count">{answeredCount}</span>
+              </div>
+              <div className="legend-item">
+                <span className="legend-swatch" /> Not answered
+                <span className="count">{total - answeredCount}</span>
+              </div>
+              <div className="legend-item">
+                <span className="legend-swatch marked" /> Marked for review
+                <span className="count">{marked.length}</span>
+              </div>
+              <div className="legend-item">
+                <span className="legend-swatch current" /> Current question
+              </div>
+            </div>
           </div>
 
-          <p style={s.questionText}>{q.content}</p>
-
-          <div style={s.options}>
-            {q.options?.map(opt => (
-              <label key={opt.id} style={{
-                ...s.optionLabel,
-                ...(answers[q.id] === opt.id ? s.optionSelected : {}),
-              }}>
-                <input
-                  type="radio"
-                  name={`q-${q.id}`}
-                  value={opt.id}
-                  checked={answers[q.id] === opt.id}
-                  onChange={() => setAnswers(prev => ({ ...prev, [q.id]: opt.id }))}
-                  style={{ marginRight: '0.75rem' }}
-                />
-                {opt.content}
-              </label>
-            ))}
+          <div className="side-block">
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              onClick={() => setConfirmOpen(true)}
+              disabled={submitting}
+            >
+              {submitting ? 'Submitting…' : 'Submit examination'}
+            </button>
+            <p className="hint" style={{ marginTop: 8 }}>
+              Submitting ends the attempt. Answers cannot be changed afterwards.
+            </p>
           </div>
 
-          <div style={s.navRow}>
-            <button style={s.btnSecondary}
-              disabled={current === 0}
-              onClick={() => setCurrent(c => c - 1)}
-            >← Previous</button>
+          <div className="side-block">
+            <div className="palette-title">Instructions</div>
+            <p className="hint" style={{ lineHeight: 1.6 }}>
+              Select one option per question. Use <strong>Mark for review</strong> to flag a question and return to it.
+              The examination is submitted automatically when the timer reaches zero.
+            </p>
+          </div>
+        </aside>
+      </div>
 
-            {current < total - 1 ? (
-              <button style={s.btnPrimary} onClick={() => setCurrent(c => c + 1)}>
-                Next →
+      {/* Submit confirmation */}
+      {confirmOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="submit-title">
+          <div className="modal">
+            <div className="modal-head" id="submit-title">
+              Submit examination?
+            </div>
+            <div className="modal-body">
+              <p style={{ marginBottom: 14 }}>
+                You are about to submit <strong>{exam.title}</strong>. Answers cannot be changed after submission.
+              </p>
+
+              <table className="summary-table">
+                <tbody>
+                  <tr>
+                    <td>Questions in this paper</td>
+                    <td>{total}</td>
+                  </tr>
+                  <tr>
+                    <td>Answered</td>
+                    <td>{answeredCount}</td>
+                  </tr>
+                  <tr>
+                    <td>Not answered</td>
+                    <td>{total - answeredCount}</td>
+                  </tr>
+                  <tr>
+                    <td>Marked for review</td>
+                    <td>{marked.length}</td>
+                  </tr>
+                  <tr>
+                    <td>Time remaining</td>
+                    <td>{fmtClock(timeLeft)}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              {unansweredNumbers.length > 0 ? (
+                <div className="notice notice-warn" style={{ marginBottom: 0 }}>
+                  {unansweredNumbers.length} question{unansweredNumbers.length > 1 ? 's are' : ' is'} unanswered:{' '}
+                  {unansweredNumbers.join(', ')}.
+                </div>
+              ) : (
+                <div className="notice notice-info" style={{ marginBottom: 0 }}>
+                  All {total} questions have an answer recorded.
+                </div>
+              )}
+
+              {markedNumbers.length > 0 && (
+                <p className="hint" style={{ marginTop: 10 }}>
+                  Marked for review: {markedNumbers.join(', ')}.
+                </p>
+              )}
+            </div>
+            <div className="modal-foot">
+              <button type="button" className="btn" onClick={() => setConfirmOpen(false)}>
+                Return to examination
               </button>
-            ) : (
-              <button style={s.btnSubmit} onClick={() => handleSubmit(false)} disabled={submitting}>
-                {submitting ? 'Submitting…' : ' Submit Exam'}
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleSubmit()}
+                disabled={submitting}
+              >
+                {submitting ? 'Submitting…' : 'Submit examination'}
               </button>
-            )}
+            </div>
           </div>
         </div>
       )}
     </div>
   );
-};
-
-// ── Styles: Exam UI ────────────────────────────────────────
-const s: Record<string, React.CSSProperties> = {
-  page:           { width: '100%', maxWidth: '100%', margin: 0, boxSizing: 'border-box', padding: '1.5rem clamp(1rem, 4vw, 2.5rem)', fontFamily: 'system-ui, sans-serif' },
-  center:         { textAlign: 'center', padding: '4rem', fontFamily: 'sans-serif' },
-  topBar:         { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' },
-  examTitle:      { fontSize: '1.3rem', fontWeight: 700, margin: 0 },
-  progress:       { fontSize: '0.82rem', color: '#6b7280', marginTop: 2 },
-  timer:          { fontSize: '1.6rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' },
-  progressBar:    { height: 6, background: '#e5e7eb', borderRadius: 4, marginBottom: '1rem', overflow: 'hidden' },
-  progressFill:   { height: '100%', background: '#4f46e5', borderRadius: 4, transition: 'width 0.3s' },
-  navigator:      { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '1.5rem' },
-  navBtn:         { width: 34, height: 34, border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 500 },
-  navBtnActive:   { border: '2px solid #4f46e5', color: '#4f46e5', background: '#eff6ff' },
-  navBtnAnswered: { background: '#dcfce7', borderColor: '#22c55e', color: '#166534' },
-  questionCard:   { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '2rem' },
-  questionMeta:   { display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' },
-  questionNum:    { fontSize: '0.85rem', color: '#6b7280', fontWeight: 500 },
-  marks:          { fontSize: '0.82rem', background: '#eff6ff', color: '#1d4ed8', padding: '2px 8px', borderRadius: 12, fontWeight: 500 },
-  questionText:   { fontSize: '1.05rem', fontWeight: 500, lineHeight: 1.6, marginBottom: '1.5rem' },
-  options:        { display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '2rem' },
-  optionLabel:    { display: 'flex', alignItems: 'center', padding: '0.85rem 1rem', border: '1.5px solid #e5e7eb', borderRadius: 8, cursor: 'pointer', fontSize: '0.95rem', transition: 'all 0.15s' },
-  optionSelected: { border: '1.5px solid #4f46e5', background: '#eff6ff', color: '#1d4ed8', fontWeight: 500 },
-  navRow:         { display: 'flex', justifyContent: 'space-between' },
-  btnPrimary:     { background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 8, padding: '0.65rem 1.5rem', cursor: 'pointer', fontWeight: 600 },
-  btnSecondary:   { background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 8, padding: '0.65rem 1.5rem', cursor: 'pointer', fontWeight: 500 },
-  btnSubmit:      { background: '#22c55e', color: '#fff', border: 'none', borderRadius: 8, padding: '0.65rem 1.5rem', cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem' },
-};
-
-// ── Styles: Result Screen ──────────────────────────────────
-const rs: Record<string, React.CSSProperties> = {
-  page:         { width: '100%', maxWidth: '100%', margin: 0, boxSizing: 'border-box', padding: '1.5rem clamp(1rem, 4vw, 2.5rem)', fontFamily: 'system-ui, sans-serif' },
-  summaryCard:  { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '2rem 1.5rem', textAlign: 'center', marginBottom: '1.5rem', boxShadow: 'none' },
-  examName:     { fontSize: '1.05rem', color: '#6b7280', marginBottom: '0.5rem', fontWeight: 500 },
-  pctBig:       { fontSize: '3.25rem', fontWeight: 800, lineHeight: 1, margin: '0.5rem 0' },
-  badge:        { display: 'inline-block', padding: '6px 20px', borderRadius: 24, fontWeight: 700, fontSize: '1rem', margin: '0.75rem 0 1.5rem' },
-  statsRow:     { display: 'flex', justifyContent: 'center', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '2rem' },
-  statBox:      { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 100, background: '#f9fafb', borderRadius: 12, padding: '1rem 1.5rem' },
-  statNum:      { fontSize: '2rem', fontWeight: 700 },
-  statLabel:    { fontSize: '0.8rem', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' },
-  btnRow:       { display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' },
-  btnDownload:  { background: '#2563eb', color: '#fff', border: 'none', borderRadius: 8, padding: '0.75rem 1.25rem', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', boxShadow: 'none' },
-  btnBack:      { background: '#f1f5f9', color: '#0f172a', border: '1px solid #e2e8f0', borderRadius: 8, padding: '0.75rem 1.2rem', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' },
-  btnHome:      { background: '#fff', color: '#334155', border: '1px solid #e2e8f0', borderRadius: 8, padding: '0.75rem 1.2rem', cursor: 'pointer', fontWeight: 500, fontSize: '0.9rem' },
-  reviewSection:{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '1.5rem', boxShadow: 'none' },
-  reviewTitle:  { fontSize: '1.15rem', fontWeight: 700, marginBottom: '1rem', color: '#111827' },
-  responseCard: { padding: '1rem 1rem 1rem 1.25rem', marginBottom: '1rem', background: '#fafafa', borderRadius: '0 10px 10px 0', },
-  responseTop:  { display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' },
-  qNum:         { fontWeight: 700, color: '#4f46e5', fontSize: '0.85rem', minWidth: 28 },
-  qMarks:       { fontSize: '0.78rem', color: '#9ca3af' },
-  resultBadge:  { fontSize: '0.78rem', padding: '2px 10px', borderRadius: 20, fontWeight: 600 },
-  qText:        { fontSize: '0.95rem', fontWeight: 500, margin: '0 0 0.75rem', lineHeight: 1.5 },
-  answerGrid:   { display: 'flex', gap: '2rem', flexWrap: 'wrap' },
-  answerBox:    { display: 'flex', flexDirection: 'column', gap: 4 },
-  answerLabel:  { fontSize: '0.72rem', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 },
-  answerVal:    { fontSize: '0.9rem', fontWeight: 500 },
 };
 
 export default AttemptExam;

@@ -1,6 +1,7 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getMyResultById } from '../../api/exam.api';
+import AppShell from '../../component/AppShell';
 import ExamResultDetailView, {
   type ResultResponseItem,
   type ResultSummary,
@@ -16,77 +17,57 @@ const ResultDetail = () => {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetch = async () => {
+    const fetchResult = async () => {
       try {
         const res = await getMyResultById(Number(resultId));
         setResult(res.data.result);
         setResponses(res.data.responses ?? []);
       } catch {
-        setError('Failed to load result. Please go back and try again.');
+        setError('Failed to load this result. Go back and try again.');
       } finally {
         setLoading(false);
       }
     };
-    fetch();
+    fetchResult();
   }, [resultId]);
 
-  const center: CSSProperties = {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: '60vh',
-    fontFamily: 'sans-serif',
-  };
-
-  if (loading) {
-    return (
-      <div style={center}>
-        <div
-          style={{
-            width: 40,
-            height: 40,
-            border: '4px solid #e5e7eb',
-            borderTop: '4px solid #4f46e5',
-            borderRadius: '50%',
-            animation: 'examResultSpin 0.8s linear infinite',
-          }}
-        />
-        <p style={{ color: '#6b7280', marginTop: '1rem' }}>Loading your result…</p>
-        <style>{`@keyframes examResultSpin { to { transform: rotate(360deg); } }`}</style>
-      </div>
-    );
-  }
-
-  if (error || !result) {
-    return (
-      <div style={center}>
-        <p style={{ color: '#dc2626', marginBottom: '1rem' }}>{error || 'Result not found.'}</p>
-        <button
-          type="button"
-          style={{
-            background: '#fff',
-            color: '#374151',
-            border: '1px solid #d1d5db',
-            borderRadius: 12,
-            padding: '0.75rem 1.2rem',
-            cursor: 'pointer',
-          }}
-          onClick={() => navigate('/student')}
-        >
-          Back to Dashboard
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <ExamResultDetailView
-      result={result}
-      responses={responses}
-      onAllResults={() => navigate('/student/results')}
-      onDashboard={() => navigate('/student')}
-    />
+    <AppShell active="results">
+      <div className="container">
+        <div className="crumbs">
+          <button type="button" onClick={() => navigate('/student/results')}>
+            My results
+          </button>
+          <span>/</span>
+          <span>Answer sheet</span>
+        </div>
+
+        {loading && (
+          <div className="loading-state">
+            <div className="spinner" />
+            Loading the answer sheet…
+          </div>
+        )}
+
+        {!loading && (error || !result) && (
+          <>
+            <div className="notice notice-error">{error || 'Result not found.'}</div>
+            <button type="button" className="btn" onClick={() => navigate('/student')}>
+              Back to examinations
+            </button>
+          </>
+        )}
+
+        {!loading && result && (
+          <ExamResultDetailView
+            result={result}
+            responses={responses}
+            onAllResults={() => navigate('/student/results')}
+            onDashboard={() => navigate('/student')}
+          />
+        )}
+      </div>
+    </AppShell>
   );
 };
 
