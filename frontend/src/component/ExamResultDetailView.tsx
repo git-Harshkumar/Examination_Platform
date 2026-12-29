@@ -1,4 +1,5 @@
-import type { CSSProperties, FC } from 'react';
+import type { FC } from 'react';
+import { PASS_MARK, fmtDateTime, fmtDuration, pct, scoreTone } from '../lib/format';
 
 export interface ResultSummary {
   id: number;
@@ -35,118 +36,107 @@ const ExamResultDetailView: FC<ExamResultDetailViewProps> = ({
   onDashboard,
   topBack,
 }) => {
-  const downloadReport = () => {
-    const pct = Number(result.percentage);
-    const pass = pct >= 50;
-    const color = pct >= 75 ? '#166534' : pct >= 50 ? '#854d0e' : '#dc2626';
-    const bg = pct >= 75 ? '#dcfce7' : pct >= 50 ? '#fef9c3' : '#fef2f2';
-    const correct = responses.filter((r) => r.is_correct).length;
-    const wrong = responses.length - correct;
+  const percentage = pct(result.percentage);
+  const tone = scoreTone(percentage);
+  const toneColor = tone === 'ok' ? '#1c6b3a' : tone === 'warn' ? '#8a5a05' : '#a52a22';
+  const correct = responses.filter((r) => r.is_correct).length;
+  const attempted = responses.filter((r) => r.selected_answer).length;
+  const skipped = responses.length - attempted;
+  const wrong = attempted - correct;
 
+  const downloadReport = () => {
     const answerRows = responses
       .map(
         (r, i) => `
-      <tr style="background:${r.is_correct ? '#f0fdf4' : '#fff5f5'};border-bottom:1px solid #e5e7eb;">
-        <td style="padding:12px 14px;text-align:center;font-weight:700;color:#6b7280;border-right:1px solid #f3f4f6;">${i + 1}</td>
-        <td style="padding:12px 14px;font-weight:500;color:#111827;">${r.question}</td>
-        <td style="padding:12px 14px;color:${r.is_correct ? '#166534' : r.selected_answer ? '#dc2626' : '#9ca3af'};
-            font-style:${r.selected_answer ? 'normal' : 'italic'}">
-          ${r.selected_answer || 'Not answered'}
+      <tr>
+        <td style="padding:9px 12px;border-bottom:1px solid #e4e9ef;color:#5a6472;font-family:ui-monospace,monospace">${i + 1}</td>
+        <td style="padding:9px 12px;border-bottom:1px solid #e4e9ef">${r.question}</td>
+        <td style="padding:9px 12px;border-bottom:1px solid #e4e9ef;color:${r.is_correct ? '#1c6b3a' : '#333c49'}">
+          ${r.selected_answer || '<em style="color:#7d8795">Not answered</em>'}
         </td>
-        <td style="padding:12px 14px;color:#166534;font-weight:500">${r.correct_answer}</td>
-        <td style="padding:12px 14px;text-align:center">
-          <span style="padding:3px 12px;border-radius:20px;font-size:12px;font-weight:700;
-            background:${r.is_correct ? '#dcfce7' : '#fee2e2'};color:${r.is_correct ? '#166534' : '#dc2626'}">
-            ${r.is_correct ? '✓ Correct' : '✗ Wrong'}
-          </span>
+        <td style="padding:9px 12px;border-bottom:1px solid #e4e9ef">${r.correct_answer}</td>
+        <td style="padding:9px 12px;border-bottom:1px solid #e4e9ef;font-weight:700;color:${r.is_correct ? '#1c6b3a' : '#a52a22'}">
+          ${r.is_correct ? 'Correct' : 'Incorrect'}
         </td>
-        <td style="padding:12px 14px;text-align:center;font-weight:700;color:#4f46e5">${r.marks}</td>
-      </tr>
-    `
+        <td style="padding:9px 12px;border-bottom:1px solid #e4e9ef;text-align:right;font-variant-numeric:tabular-nums">
+          ${r.is_correct ? r.marks : 0} / ${r.marks}
+        </td>
+      </tr>`
       )
       .join('');
 
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Result Report – ${result.exam_title}</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1f2937; background: #fff; }
-    .wrap { max-width: 860px; margin: 0 auto; padding: 40px 32px; }
-    .header { text-align: center; padding-bottom: 28px; border-bottom: 2px solid #e5e7eb; margin-bottom: 32px; }
-    .header h1 { font-size: 26px; font-weight: 800; color: #111827; letter-spacing: -0.5px; }
-    .header .sub { color: #6b7280; font-size: 14px; margin-top: 6px; }
-    .score-hero { text-align: center; margin-bottom: 32px; }
-    .score-pct { font-size: 72px; font-weight: 900; color: ${color}; line-height: 1; }
-    .score-label { font-size: 14px; color: #9ca3af; margin-top: 4px; }
-    .badge { display: inline-block; margin: 12px 0 24px; padding: 8px 28px;
-      border-radius: 30px; font-size: 16px; font-weight: 800;
-      background: ${bg}; color: ${color}; }
-    .stats { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; margin-bottom: 36px; }
-    .stat { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px;
-      padding: 16px 24px; text-align: center; min-width: 120px; }
-    .stat-num { font-size: 28px; font-weight: 800; }
-    .stat-lbl { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: .06em; margin-top: 4px; }
-    .section-title { font-size: 17px; font-weight: 700; color: #111827;
-      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 2px solid #e5e7eb; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    thead th { background: #1e293b; color: #fff; padding: 12px 14px;
-      text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-    .footer { text-align: center; margin-top: 36px; padding-top: 20px;
-      border-top: 1px solid #e5e7eb; color: #9ca3af; font-size: 12px; }
-  </style>
+<meta charset="UTF-8">
+<title>Result statement — ${result.exam_title}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; color: #12161c; font-size: 13px; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 36px 32px; }
+  .band { background: #0f2f52; color: #fff; padding: 10px 14px; font-size: 10px;
+          letter-spacing: .1em; text-transform: uppercase; }
+  .head { padding: 18px 0 16px; border-bottom: 2px solid #12161c; margin-bottom: 20px; }
+  .head h1 { font-size: 20px; letter-spacing: -0.01em; }
+  .head p { color: #5a6472; font-size: 12px; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: 150px 1fr; border: 1px solid #d3d9e2; margin-bottom: 22px; }
+  .figure { padding: 18px; text-align: center; border-right: 1px solid #d3d9e2; background: #f7f9fb; }
+  .figure .pct { font-size: 34px; font-weight: 700; color: ${toneColor}; line-height: 1; }
+  .figure .cap { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #7d8795; margin-top: 4px; }
+  .facts { padding: 14px 18px; }
+  table.facts-table { width: 100%; border-collapse: collapse; }
+  table.facts-table td { padding: 4px 0; }
+  table.facts-table td:first-child { color: #5a6472; width: 45%; }
+  table.facts-table td:last-child { text-align: right; font-weight: 600; }
+  h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 8px; color: #333c49; }
+  table.sheet { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.sheet thead th { background: #f1f4f8; text-align: left; padding: 8px 12px;
+    border-bottom: 1px solid #d3d9e2; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #5a6472; }
+  .foot { margin-top: 26px; padding-top: 12px; border-top: 1px solid #d3d9e2; color: #7d8795; font-size: 11px; }
+</style>
 </head>
 <body>
+<div class="band">Online Examination System · Result statement</div>
 <div class="wrap">
-  <div class="header">
-    <h1>📋 Exam Result Report</h1>
-    <div class="sub">${result.exam_title}</div>
-    <div class="sub" style="margin-top:4px">
-      ${result.submitted_at ? 'Submitted: ' + new Date(result.submitted_at).toLocaleString() : ''}
-      &nbsp;·&nbsp; Duration: ${result.duration_mins} min
+  <div class="head">
+    <h1>${result.exam_title}</h1>
+    <p>Candidate copy · Submitted ${result.submitted_at ? new Date(result.submitted_at).toLocaleString() : '—'}</p>
+  </div>
+
+  <div class="grid">
+    <div class="figure">
+      <div class="pct">${result.percentage}%</div>
+      <div class="cap">Percentage</div>
+    </div>
+    <div class="facts">
+      <table class="facts-table">
+        <tr><td>Marks obtained</td><td>${result.score} / ${result.total_marks}</td></tr>
+        <tr><td>Questions</td><td>${responses.length}</td></tr>
+        <tr><td>Correct</td><td>${correct}</td></tr>
+        <tr><td>Incorrect</td><td>${wrong}</td></tr>
+        <tr><td>Not answered</td><td>${skipped}</td></tr>
+        <tr><td>Result</td><td>${percentage >= PASS_MARK ? 'PASS' : 'FAIL'} (pass mark ${PASS_MARK}%)</td></tr>
+      </table>
     </div>
   </div>
-  <div class="score-hero">
-    <div class="score-pct">${result.percentage}%</div>
-    <div class="score-label">Overall Score</div>
-    <div class="badge">${pass ? ' PASSED' : ' FAILED'}</div>
-  </div>
-  <div class="stats">
-    <div class="stat">
-      <div class="stat-num" style="color:#4f46e5">${result.score} / ${result.total_marks}</div>
-      <div class="stat-lbl">Marks Obtained</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num" style="color:#22c55e">${correct}</div>
-      <div class="stat-lbl">Correct</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num" style="color:#ef4444">${wrong}</div>
-      <div class="stat-lbl">Wrong / Skipped</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num" style="color:#f59e0b">${responses.length}</div>
-      <div class="stat-lbl">Total Questions</div>
-    </div>
-  </div>
-  <div class="section-title">Answer Sheet</div>
-  <table>
+
+  <h2>Answer sheet</h2>
+  <table class="sheet">
     <thead>
       <tr>
-        <th style="width:40px">#</th>
+        <th style="width:34px">#</th>
         <th>Question</th>
-        <th>Your Answer</th>
-        <th>Correct Answer</th>
-        <th style="width:100px;text-align:center">Result</th>
-        <th style="width:60px;text-align:center">Marks</th>
+        <th style="width:150px">Answer given</th>
+        <th style="width:150px">Correct answer</th>
+        <th style="width:80px">Result</th>
+        <th style="width:70px;text-align:right">Marks</th>
       </tr>
     </thead>
     <tbody>${answerRows}</tbody>
   </table>
-  <div class="footer">
-    Online Examination System &nbsp;·&nbsp; Report generated on ${new Date().toLocaleString()}
+
+  <div class="foot">
+    Generated ${new Date().toLocaleString()} · Online Examination System
   </div>
 </div>
 </body>
@@ -154,7 +144,7 @@ const ExamResultDetailView: FC<ExamResultDetailViewProps> = ({
 
     const win = window.open('', '_blank', 'width=950,height=750');
     if (!win) {
-      alert('Allow pop-ups in your browser to download the report.');
+      alert('Allow pop-ups in your browser to download the result statement.');
       return;
     }
     win.document.write(html);
@@ -162,312 +152,152 @@ const ExamResultDetailView: FC<ExamResultDetailViewProps> = ({
     win.onload = () => win.print();
   };
 
-  const pct = Number(result.percentage);
-  const pass = pct >= 50;
-  const color = pct >= 75 ? '#166534' : pct >= 50 ? '#854d0e' : '#dc2626';
-  const bg = pct >= 75 ? '#dcfce7' : pct >= 50 ? '#fef9c3' : '#fef2f2';
-  const correct = responses.filter((r) => r.is_correct).length;
-  const wrong = responses.length - correct;
-
   return (
-    <div style={s.page}>
+    <div>
       {topBack && (
-        <button type="button" style={s.backLink} onClick={topBack.onClick}>
-          {topBack.label}
-        </button>
+        <div className="crumbs">
+          <button type="button" onClick={topBack.onClick}>
+            {topBack.label}
+          </button>
+        </div>
       )}
 
-      <div style={s.heroCard}>
-        <p style={s.examLabel}>{result.exam_title}</p>
-
-        <div style={{ ...s.pctCircle, borderColor: color }}>
-          <span style={{ ...s.pctNumber, color }}>{result.percentage}%</span>
-          <span style={s.pctSub}>Score</span>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Result statement</h1>
+          <p className="page-sub">Question-wise outcome for this attempt.</p>
         </div>
-
-        <div style={{ ...s.badge, background: bg, color }}>
-          {pass ? ' Congratulations — You Passed!' : ' You Failed — Keep Practicing!'}
-        </div>
-
-        <div style={s.statsRow}>
-          <div style={s.statCard}>
-            <span style={{ ...s.statNum, color: '#4f46e5' }}>
-              {result.score} / {result.total_marks}
-            </span>
-            <span style={s.statLabel}>Marks</span>
-          </div>
-          <div style={s.statCard}>
-            <span style={{ ...s.statNum, color: '#22c55e' }}>{correct}</span>
-            <span style={s.statLabel}>Correct</span>
-          </div>
-          <div style={s.statCard}>
-            <span style={{ ...s.statNum, color: '#ef4444' }}>{wrong}</span>
-            <span style={s.statLabel}>Wrong / Skipped</span>
-          </div>
-          <div style={s.statCard}>
-            <span style={{ ...s.statNum, color: '#f59e0b' }}>{responses.length}</span>
-            <span style={s.statLabel}>Total Questions</span>
-          </div>
-        </div>
-
-        <div style={s.btnRow}>
-          <button type="button" style={s.btnDownload} onClick={downloadReport}>
-             Download Result Report (PDF)
+        <div className="page-actions">
+          <button type="button" className="btn" onClick={downloadReport}>
+            Print / save as PDF
           </button>
-          <button type="button" style={s.btnSecondary} onClick={onAllResults}>
-             All My Results
+          <button type="button" className="btn" onClick={onAllResults}>
+            All my results
           </button>
-          <button type="button" style={s.btnOutline} onClick={onDashboard}>
-             Dashboard
+          <button type="button" className="btn" onClick={onDashboard}>
+            Examinations
           </button>
         </div>
-
-        {result.submitted_at && (
-          <p style={s.submittedAt}>Submitted on {new Date(result.submitted_at).toLocaleString()}</p>
-        )}
       </div>
 
-      <div style={s.sheetCard}>
-        <h2 style={s.sheetTitle}> Answer Sheet</h2>
-        <p style={s.sheetSub}>Review each question — correct answers are highlighted in green.</p>
+      <div className="panel">
+        <div className="panel-head">
+          <span className="panel-title">Score summary</span>
+          <span className="panel-note">
+            {result.submitted_at ? `Submitted ${fmtDateTime(result.submitted_at)}` : 'Not submitted'}
+          </span>
+        </div>
 
-        <div style={s.questionList}>
-          {responses.map((r, i) => (
-            <div
-              key={r.question_id}
-              style={{
-                ...s.qRow,
-                borderLeft: `5px solid ${r.is_correct ? '#22c55e' : '#ef4444'}`,
-                background: r.is_correct ? '#f0fdf4' : '#fff5f5',
-              }}
+        <div className="score-panel">
+          <div className="score-figure">
+            <span className="score-pct" style={{ color: toneColor }}>
+              {result.percentage}%
+            </span>
+            <span className="score-caption">Percentage</span>
+            <span
+              className={percentage >= PASS_MARK ? 'badge badge-ok' : 'badge badge-bad'}
+              style={{ marginTop: 4 }}
             >
-              <div style={s.qTop}>
-                <div style={s.qMeta}>
-                  <span
-                    style={{
-                      ...s.qBadge,
-                      background: r.is_correct ? '#dcfce7' : '#fee2e2',
-                      color: r.is_correct ? '#166534' : '#dc2626',
-                    }}
-                  >
-                    {r.is_correct ? '✓ Correct' : '✗ Wrong'}
-                  </span>
-                  <span style={s.qNum}>Question {i + 1}</span>
-                  <span style={s.qMarks}>
-                    {r.marks} mark{r.marks > 1 ? 's' : ''}
-                  </span>
-                </div>
+              {percentage >= PASS_MARK ? 'Pass' : 'Fail'}
+            </span>
+          </div>
+
+          <div className="score-detail">
+            <h2>{result.exam_title}</h2>
+            <p className="exam-line">
+              Duration {fmtDuration(result.duration_mins)} · Pass mark {PASS_MARK}%
+            </p>
+
+            <dl className="meta-list" style={{ rowGap: 6 }}>
+              <div>
+                <dt>Marks obtained</dt>
+                <dd className="mono">
+                  {result.score} / {result.total_marks}
+                </dd>
               </div>
-
-              <p style={s.qText}>{r.question}</p>
-
-              <div style={s.answerRow}>
-                <div
-                  style={{
-                    ...s.answerBox,
-                    background: r.is_correct ? '#dcfce7' : '#fee2e2',
-                    borderColor: r.is_correct ? '#86efac' : '#fca5a5',
-                  }}
-                >
-                  <span style={s.answerLabel}>YOUR ANSWER</span>
-                  <span
-                    style={{
-                      ...s.answerVal,
-                      color: r.is_correct ? '#166534' : r.selected_answer ? '#dc2626' : '#9ca3af',
-                      fontStyle: r.selected_answer ? 'normal' : 'italic',
-                    }}
-                  >
-                    {r.selected_answer || 'Not answered'}
-                  </span>
-                </div>
-
-                {!r.is_correct && (
-                  <div style={{ ...s.answerBox, background: '#dcfce7', borderColor: '#86efac' }}>
-                    <span style={s.answerLabel}>CORRECT ANSWER</span>
-                    <span style={{ ...s.answerVal, color: '#166534', fontWeight: 700 }}>
-                      {r.correct_answer}
-                    </span>
-                  </div>
-                )}
+              <div>
+                <dt>Questions</dt>
+                <dd>{responses.length}</dd>
               </div>
-            </div>
-          ))}
+              <div>
+                <dt>Correct</dt>
+                <dd style={{ color: '#1c6b3a' }}>{correct}</dd>
+              </div>
+              <div>
+                <dt>Incorrect</dt>
+                <dd style={{ color: '#a52a22' }}>{wrong}</dd>
+              </div>
+              <div>
+                <dt>Not answered</dt>
+                <dd>{skipped}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <span className="panel-title">Answer sheet</span>
+          <span className="panel-note">Correct answers are shown against each question</span>
         </div>
 
-        <div style={{ textAlign: 'center', marginTop: '2rem' }}>
-          <button type="button" style={s.btnDownload} onClick={downloadReport}>
-             Download Full Report & Answer Sheet (PDF)
-          </button>
-        </div>
+        {responses.length === 0 ? (
+          <div className="empty-state">
+            <h3>No answer sheet available</h3>
+            <p>The API did not return a question-wise breakdown for this result.</p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th style={{ width: 44 }}>#</th>
+                  <th>Question</th>
+                  <th style={{ width: '20%' }}>Answer given</th>
+                  <th style={{ width: '20%' }}>Correct answer</th>
+                  <th style={{ width: 100 }}>Result</th>
+                  <th className="num" style={{ width: 90 }}>Marks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {responses.map((r, i) => (
+                  <tr key={r.question_id} className="answer-row">
+                    <td className="mono">{i + 1}</td>
+                    <td>{r.question}</td>
+                    <td>
+                      {r.selected_answer ? (
+                        <span style={{ color: r.is_correct ? '#1c6b3a' : '#333c49' }}>{r.selected_answer}</span>
+                      ) : (
+                        <span className="answer-muted">Not answered</span>
+                      )}
+                    </td>
+                    <td>{r.correct_answer}</td>
+                    <td>
+                      <span className={r.is_correct ? 'answer-flag correct' : 'answer-flag wrong'}>
+                        {r.is_correct ? 'Correct' : 'Incorrect'}
+                      </span>
+                    </td>
+                    <td className="num">
+                      {r.is_correct ? r.marks : 0} / {r.marks}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={5}>Total awarded</td>
+                  <td className="num">
+                    {result.score} / {result.total_marks}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
-};
-
-const s: Record<string, CSSProperties> = {
-  page: {
-    width: '100%',
-    maxWidth: '100%',
-    margin: 0,
-    padding: '1.5rem clamp(1rem, 4vw, 2.5rem)',
-    boxSizing: 'border-box',
-    fontFamily: "'Segoe UI', system-ui, sans-serif",
-  },
-  backLink: {
-    background: 'none',
-    border: 'none',
-    color: '#4f46e5',
-    cursor: 'pointer',
-    fontSize: '0.9rem',
-    padding: 0,
-    marginBottom: '1rem',
-    display: 'block',
-    textAlign: 'left',
-  },
-  heroCard: {
-    background: '#fff',
-    border: '1px solid #e2e8f0',
-    borderRadius: 12,
-    padding: '2rem 1.5rem',
-    textAlign: 'center',
-    marginBottom: '1.5rem',
-    boxShadow: 'none',
-  },
-  examLabel: { fontSize: '0.95rem', color: '#6b7280', fontWeight: 500, marginBottom: '1.5rem' },
-  pctCircle: {
-    width: 140,
-    height: 140,
-    borderRadius: '50%',
-    border: '4px solid',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    margin: '0 auto 1rem',
-    background: '#fafafa',
-  },
-  pctNumber: { fontSize: '2.6rem', fontWeight: 900, lineHeight: 1 },
-  pctSub: {
-    fontSize: '0.75rem',
-    color: '#9ca3af',
-    textTransform: 'uppercase',
-    letterSpacing: '0.08em',
-    marginTop: 4,
-  },
-  badge: {
-    display: 'inline-block',
-    padding: '8px 24px',
-    borderRadius: 30,
-    fontWeight: 700,
-    fontSize: '1rem',
-    margin: '1rem 0 1.5rem',
-  },
-  statsRow: {
-    display: 'flex',
-    justifyContent: 'center',
-    gap: '1rem',
-    flexWrap: 'wrap',
-    marginBottom: '1.5rem',
-  },
-  statCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 4,
-    minWidth: 110,
-    background: '#f9fafb',
-    border: '1px solid #e5e7eb',
-    borderRadius: 14,
-    padding: '1rem 1.5rem',
-  },
-  statNum: { fontSize: '1.8rem', fontWeight: 800 },
-  statLabel: {
-    fontSize: '0.72rem',
-    color: '#9ca3af',
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    fontWeight: 600,
-  },
-  btnRow: {
-    display: 'flex',
-    gap: '0.75rem',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    marginBottom: '1rem',
-  },
-  btnDownload: {
-    background: '#2563eb',
-    color: '#fff',
-    border: 'none',
-    borderRadius: 8,
-    padding: '0.75rem 1.25rem',
-    cursor: 'pointer',
-    fontWeight: 600,
-    fontSize: '0.9rem',
-    boxShadow: 'none',
-  },
-  btnSecondary: {
-    background: '#f1f5f9',
-    color: '#0f172a',
-    border: '1px solid #e2e8f0',
-    borderRadius: 8,
-    padding: '0.75rem 1.2rem',
-    cursor: 'pointer',
-    fontWeight: 600,
-    fontSize: '0.875rem',
-  },
-  btnOutline: {
-    background: '#fff',
-    color: '#334155',
-    border: '1px solid #e2e8f0',
-    borderRadius: 8,
-    padding: '0.75rem 1.2rem',
-    cursor: 'pointer',
-    fontWeight: 500,
-    fontSize: '0.875rem',
-  },
-  submittedAt: { fontSize: '0.78rem', color: '#9ca3af', marginTop: '0.5rem' },
-  sheetCard: {
-    background: '#fff',
-    border: '1px solid #e2e8f0',
-    borderRadius: 12,
-    padding: '1.5rem',
-    boxShadow: 'none',
-  },
-  sheetTitle: { fontSize: '1.2rem', fontWeight: 700, color: '#111827', marginBottom: '0.25rem' },
-  sheetSub: { fontSize: '0.85rem', color: '#6b7280', marginBottom: '1.5rem' },
-  questionList: { display: 'flex', flexDirection: 'column', gap: '1rem' },
-  qRow: { borderRadius: '0 12px 12px 0', padding: '1.25rem 1.25rem 1.25rem 1.5rem' },
-  qTop: { marginBottom: '0.5rem' },
-  qMeta: { display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' },
-  qBadge: { fontSize: '0.75rem', padding: '3px 12px', borderRadius: 20, fontWeight: 700 },
-  qNum: { fontSize: '0.82rem', color: '#6b7280', fontWeight: 600 },
-  qMarks: { fontSize: '0.75rem', color: '#9ca3af' },
-  qText: {
-    fontSize: '1rem',
-    fontWeight: 500,
-    color: '#1f2937',
-    lineHeight: 1.6,
-    margin: '0.5rem 0 1rem',
-  },
-  answerRow: { display: 'flex', gap: '1rem', flexWrap: 'wrap' },
-  answerBox: {
-    flex: 1,
-    minWidth: 180,
-    border: '1px solid',
-    borderRadius: 10,
-    padding: '0.75rem 1rem',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  answerLabel: {
-    fontSize: '0.68rem',
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    color: '#6b7280',
-  },
-  answerVal: { fontSize: '0.9rem', fontWeight: 500 },
 };
 
 export default ExamResultDetailView;

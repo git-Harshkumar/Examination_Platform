@@ -2,16 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
-import '../../index.css';
 
 export default function Login() {
   const { login } = useAuth();
-  const navigate   = useNavigate();
+  const navigate = useNavigate();
 
-  const [email,    setEmail]    = useState<string>('');
+  const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
-  const [error,    setError]    = useState<string>('');
-  const [loading,  setLoading]  = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
+  const [loading, setLoading] = useState<boolean>(false);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
@@ -37,60 +36,78 @@ export default function Login() {
   };
 
   return (
-    <div className="page">
-      <div className="card">
-        <h1 className="title">Sign in</h1>
-        <p className="sub">Enter your credentials to access your account</p>
+    <div className="auth">
+      <aside className="auth-brand">
+        <div className="mark">EP</div>
+        <div>
+          <p className="kicker">Examination Cell</p>
+          <h1>Online Examination System</h1>
+        </div>
+        <ul>
+          <li>Sign in with the credentials issued by your examination cell.</li>
+          <li>An examination is timed from the moment it is started.</li>
+          <li>Marks and answer sheets are published under My results.</li>
+        </ul>
+      </aside>
 
-        {error && <p className="error">{error}</p>}
-
-        <form onSubmit={handleSubmit} className="form">
-          <div className="field">
-            <label className="label" htmlFor="login-email">Email</label>
-            <input
-              id="login-email"
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="input"
-            />
+      <main className="auth-main">
+        <div className="auth-card">
+          <div className="auth-card-head">
+            <h2>Sign in</h2>
+            <p>Candidate and staff access to the examination portal.</p>
           </div>
 
-          <div className="field">
-            <label className="label" htmlFor="login-password">Password</label>
-            <input
-              id="login-password"
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="input"
-            />
+          <div className="auth-card-body">
+            {error && <div className="notice notice-error">{error}</div>}
+
+            <form onSubmit={handleSubmit}>
+              <div className="field">
+                <label className="label" htmlFor="login-email">Email address</label>
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="input"
+                />
+              </div>
+
+              <div className="field">
+                <label className="label" htmlFor="login-password">Password</label>
+                <input
+                  id="login-password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="input"
+                />
+              </div>
+
+              <div className="field" style={{ marginBottom: 18 }}>
+                <label className="label" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500 }}>
+                  <input type="checkbox" />
+                  Keep me signed in on this device
+                </label>
+              </div>
+
+              <button type="submit" id="login-submit" disabled={loading} className="btn btn-primary btn-lg btn-block">
+                {loading ? 'Signing in…' : 'Sign in'}
+              </button>
+            </form>
           </div>
 
-          <div className="row">
-            <label className="remember">
-              <input type="checkbox" />
-              Remember me
-            </label>
-            <a href="#" className="link">Forgot password?</a>
+          <div className="auth-card-foot">
+            <span>No account yet?</span>
+            <Link to="/register">Create an account</Link>
           </div>
-
-          <button type="submit" id="login-submit" disabled={loading} className="btn">
-            {loading ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
-
-        <p className="footer">
-          Don't have an account?{' '}
-          <Link to="/register" className="link">Create one</Link>
-        </p>
-      </div>
+        </div>
+      </main>
     </div>
   );
 }

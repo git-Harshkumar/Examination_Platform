@@ -1,13 +1,10 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createExam, addQuestion } from '../../api/exam.api';
+import AppShell from '../../component/AppShell';
 
-// ── Types ───────────────────────────────────────────
-type Option = {
-  content: string;
-  is_correct: boolean;
-};
+type Option = { content: string; is_correct: boolean };
 
 type Question = {
   content: string;
@@ -24,7 +21,8 @@ type ExamForm = {
   ends_at: string;
 };
 
-// ── Helpers ─────────────────────────────────────────
+const LETTERS = 'ABCDEFGH';
+
 const emptyQuestion = (): Question => ({
   content: '',
   type: 'mcq',
@@ -37,10 +35,9 @@ const emptyQuestion = (): Question => ({
   ],
 });
 
-const CreateExam: React.FC = () => {
+const CreateExam = () => {
   const navigate = useNavigate();
 
-  // ── Exam form ──────────────────────────────────────
   const [examForm, setExamForm] = useState<ExamForm>({
     title: '',
     description: '',
@@ -49,22 +46,20 @@ const CreateExam: React.FC = () => {
     ends_at: '',
   });
 
-  // ── Questions list ─────────────────────────────────
   const [questions, setQuestions] = useState<Question[]>([emptyQuestion()]);
-
-  // ── UI state ───────────────────────────────────────
   const [step, setStep] = useState<number>(1);
   const [examId, setExamId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
 
-  // ── Step 1: Save exam details ──────────────────────
+  // ── Step 1: save examination details ──────────────────────
   const handleCreateExam = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
 
     if (!examForm.title || !examForm.starts_at || !examForm.ends_at) {
-      return setError('Title, start date and end date are required');
+      setError('Title, start date and end date are required');
+      return;
     }
 
     setSubmitting(true);
@@ -72,68 +67,61 @@ const CreateExam: React.FC = () => {
       const res = await createExam(examForm);
       setExamId(res.data.exam_id);
       setStep(2);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to create exam');
+    } catch (err: unknown) {
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(message || 'Failed to create examination');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ── Question helpers ───────────────────────────────
-  const updateQuestion = (qi: number, field: keyof Question, value: any) => {
-    setQuestions((qs) =>
-      qs.map((q, i) => (i === qi ? { ...q, [field]: value } : q))
-    );
-  };
-
-  const updateOption = (
-    qi: number,
-    oi: number,
-    field: keyof Option,
-    value: any
-  ) => {
+  const updateQuestion = (qi: number, field: 'content' | 'marks', value: string | number) => {
     setQuestions((qs) =>
       qs.map((q, i) => {
         if (i !== qi) return q;
+        return field === 'content' ? { ...q, content: String(value) } : { ...q, marks: Number(value) };
+      })
+    );
+  };
 
-        const options = q.options.map((o, j) => {
-          if (field === 'is_correct') {
-            return { ...o, is_correct: j === oi };
-          }
-          return j === oi ? { ...o, [field]: value } : o;
+  const updateOption = (qi: number, oi: number, field: 'content' | 'is_correct', value: string | boolean) => {
+    setQuestions((qs) =>
+      qs.map((q, i) => {
+        if (i !== qi) return q;
+        const options: Option[] = q.options.map((o, j) => {
+          if (field === 'is_correct') return { ...o, is_correct: j === oi };
+          return j === oi ? { ...o, content: String(value) } : o;
         });
-
         return { ...q, options };
       })
     );
   };
 
-  const addQuestionRow = () => {
-    setQuestions((qs) => [...qs, emptyQuestion()]);
-  };
+  const addQuestionRow = () => setQuestions((qs) => [...qs, emptyQuestion()]);
 
   const removeQuestion = (qi: number) => {
     if (questions.length === 1) return;
     setQuestions((qs) => qs.filter((_, i) => i !== qi));
   };
 
-  // ── Step 2: Save all questions ─────────────────────
+  // ── Step 2: save questions ────────────────────────────────
   const handleSaveQuestions = async () => {
     setError('');
 
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
-
       if (!q.content.trim()) {
-        return setError(`Question ${i + 1} is empty`);
+        setError(`Question ${i + 1} has no text.`);
+        return;
       }
-
       if (q.type === 'mcq') {
         if (q.options.some((o) => !o.content.trim())) {
-          return setError(`Fill all options for Q${i + 1}`);
+          setError(`Fill in all options for question ${i + 1}.`);
+          return;
         }
         if (!q.options.some((o) => o.is_correct)) {
-          return setError(`Mark a correct answer for Q${i + 1}`);
+          setError(`Mark the correct option for question ${i + 1}.`);
+          return;
         }
       }
     }
@@ -141,146 +129,265 @@ const CreateExam: React.FC = () => {
     setSubmitting(true);
     try {
       for (let i = 0; i < questions.length; i++) {
-        const q = questions[i];
-      await addQuestion(examId!, { ...q, order_no: i + 1 });
+        await addQuestion(examId!, { ...questions[i], order_no: i + 1 });
       }
       navigate('/admin');
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to save questions');
+    } catch (err: unknown) {
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(message || 'Failed to save questions');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ── Shared styles ────────────────────────────────────
-  const s: Record<string, React.CSSProperties> = {
-    page:      { width: '100%', maxWidth: '100%', margin: 0, boxSizing: 'border-box', padding: '1.5rem clamp(1rem, 4vw, 2.5rem)', fontFamily: 'system-ui, sans-serif' },
-    title:     { fontSize: '1.6rem', fontWeight: 700, marginBottom: '1.5rem' },
-    card:      { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '1.5rem', marginBottom: '1.5rem' },
-    cardTitle: { fontSize: '1.05rem', fontWeight: 600, marginBottom: '1rem' },
-    field:     { marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: 4 },
-    label:     { fontSize: '0.85rem', fontWeight: 500, color: '#374151' },
-    input:     { border: '1px solid #d1d5db', borderRadius: 8, padding: '0.55rem 0.75rem', fontSize: '0.9rem', outline: 'none' },
-    row:       { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' },
-    error:     { color: '#dc2626', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '0.6rem 1rem', fontSize: '0.875rem', marginBottom: '1rem' },
-    btnPrimary:{ background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 8, padding: '0.65rem 1.5rem', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' },
-    btnOutline:{ background: '#fff', color: '#374151', border: '1px solid #d1d5db', borderRadius: 8, padding: '0.6rem 1.2rem', cursor: 'pointer', fontWeight: 500, fontSize: '0.9rem' },
-    btnDanger: { background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: 8, padding: '0.5rem 1rem', cursor: 'pointer', fontSize: '0.85rem' },
-    btnAdd:    { background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', borderRadius: 8, padding: '0.55rem 1rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 500 },
-    optRow:    { display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' },
-    radioLabel:{ fontSize: '0.8rem', color: '#6b7280' },
-    qCard:     { border: '1px solid #e5e7eb', borderRadius: 10, padding: '1rem', marginBottom: '1rem', background: '#f9fafb' },
-    qHeader:   { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' },
-    actions:   { display: 'flex', gap: '0.75rem', marginTop: '1.5rem', justifyContent: 'flex-end' },
-  };
+  const totalMarks = questions.reduce((sum, q) => sum + Number(q.marks || 0), 0);
 
-  // ── Step 1: Exam details form ─────────────────────────
-  if (step === 1) {
-    return (
-      <div style={s.page}>
-        <h1 style={s.title}>Create New Exam</h1>
-        {error && <p style={s.error}>{error}</p>}
-        <div style={s.card}>
-          <h2 style={s.cardTitle}>Exam Details</h2>
+  return (
+    <AppShell active="new-exam">
+      <div className="container container-narrow">
+        <div className="crumbs">
+          <button type="button" onClick={() => navigate('/admin')}>
+            Examinations
+          </button>
+          <span>/</span>
+          <span>{step === 1 ? 'New examination' : 'Questions'}</span>
+        </div>
+
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">{step === 1 ? 'Create examination' : 'Add questions'}</h1>
+            <p className="page-sub">
+              {step === 1
+                ? 'Step 1 of 2 — examination details. The paper is created as a draft and is not visible to candidates until published.'
+                : 'Step 2 of 2 — question paper. Each question carries one correct option.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="kpis">
+          <div className="kpi">
+            <div className="kpi-label">Step</div>
+            <div className="kpi-value">{step} / 2</div>
+          </div>
+          <div className="kpi">
+            <div className="kpi-label">Duration</div>
+            <div className="kpi-value">{examForm.duration_mins || '—'} min</div>
+          </div>
+          <div className="kpi">
+            <div className="kpi-label">Questions</div>
+            <div className="kpi-value">{step === 2 ? questions.length : '—'}</div>
+          </div>
+          <div className="kpi">
+            <div className="kpi-label">Total marks</div>
+            <div className="kpi-value">{step === 2 ? totalMarks : '—'}</div>
+          </div>
+        </div>
+
+        {error && <div className="notice notice-error">{error}</div>}
+
+        {step === 1 && (
           <form onSubmit={handleCreateExam}>
-            <div style={s.field}>
-              <label style={s.label}>Title *</label>
-              <input style={s.input} value={examForm.title} onChange={e => setExamForm(f => ({ ...f, title: e.target.value }))} placeholder="e.g. Midterm SQL Exam" required />
-            </div>
-            <div style={s.field}>
-              <label style={s.label}>Description</label>
-              <textarea style={{ ...s.input, resize: 'vertical', minHeight: 72 }} value={examForm.description} onChange={e => setExamForm(f => ({ ...f, description: e.target.value }))} placeholder="Optional description" />
-            </div>
-            <div style={s.row}>
-              <div style={s.field}>
-                <label style={s.label}>Duration (minutes) *</label>
-                <input style={s.input} type="number" min={1} value={examForm.duration_mins} onChange={e => setExamForm(f => ({ ...f, duration_mins: Number(e.target.value) }))} required />
+            <div className="panel">
+              <div className="panel-head">
+                <span className="panel-title">Examination details</span>
+                <span className="panel-note">All fields marked * are required</span>
               </div>
-              <div style={s.field}>
-                <label style={s.label}>&nbsp;</label>
+              <div className="panel-body">
+                <div className="field">
+                  <label className="label" htmlFor="exam-title">
+                    Title <span className="req">*</span>
+                  </label>
+                  <input
+                    id="exam-title"
+                    className="input"
+                    value={examForm.title}
+                    onChange={(e) => setExamForm((f) => ({ ...f, title: e.target.value }))}
+                    placeholder="e.g. Database Management Systems — Mid-term"
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="exam-description">
+                    Description
+                  </label>
+                  <textarea
+                    id="exam-description"
+                    className="textarea"
+                    value={examForm.description}
+                    onChange={(e) => setExamForm((f) => ({ ...f, description: e.target.value }))}
+                    placeholder="Shown to candidates on the examination list"
+                  />
+                </div>
+
+                <div className="grid-3">
+                  <div className="field">
+                    <label className="label" htmlFor="exam-duration">
+                      Duration (minutes) <span className="req">*</span>
+                    </label>
+                    <input
+                      id="exam-duration"
+                      className="input"
+                      type="number"
+                      min={1}
+                      value={examForm.duration_mins}
+                      onChange={(e) => setExamForm((f) => ({ ...f, duration_mins: Number(e.target.value) }))}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="label" htmlFor="exam-starts">
+                      Opens at <span className="req">*</span>
+                    </label>
+                    <input
+                      id="exam-starts"
+                      className="input"
+                      type="datetime-local"
+                      value={examForm.starts_at}
+                      onChange={(e) => setExamForm((f) => ({ ...f, starts_at: e.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="label" htmlFor="exam-ends">
+                      Closes at <span className="req">*</span>
+                    </label>
+                    <input
+                      id="exam-ends"
+                      className="input"
+                      type="datetime-local"
+                      value={examForm.ends_at}
+                      onChange={(e) => setExamForm((f) => ({ ...f, ends_at: e.target.value }))}
+                      required
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
-            <div style={s.row}>
-              <div style={s.field}>
-                <label style={s.label}>Starts At </label>
-                <input style={s.input} type="datetime-local" value={examForm.starts_at} onChange={e => setExamForm(f => ({ ...f, starts_at: e.target.value }))} required />
+              <div className="panel-foot">
+                <button type="button" className="btn" onClick={() => navigate('/admin')}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? 'Creating…' : 'Continue to questions'}
+                </button>
               </div>
-              <div style={s.field}>
-                <label style={s.label}>Ends At </label>
-                <input style={s.input} type="datetime-local" value={examForm.ends_at} onChange={e => setExamForm(f => ({ ...f, ends_at: e.target.value }))} required />
-              </div>
-            </div>
-            <div style={s.actions}>
-              <button type="button" style={s.btnOutline} onClick={() => navigate('/admin')}>Cancel</button>
-              <button type="submit" style={s.btnPrimary} disabled={submitting}>
-                {submitting ? 'Creating…' : 'Next: Add Questions →'}
-              </button>
             </div>
           </form>
-        </div>
-      </div>
-    );
-  }
+        )}
 
-  // ── Step 2: Add questions ─────────────────────────────
-  return (
-    <div style={s.page}>
-      <h1 style={s.title}>Add Questions</h1>
-      {error && <p style={s.error}>{error}</p>}
+        {step === 2 && (
+          <>
+            {questions.map((q, qi) => (
+              <div className="panel" key={qi}>
+                <div className="panel-head">
+                  <span className="panel-title">Question {qi + 1}</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => removeQuestion(qi)}
+                    disabled={questions.length === 1}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <div className="panel-body">
+                  <div className="field">
+                    <label className="label" htmlFor={`q-${qi}-text`}>
+                      Question text
+                    </label>
+                    <textarea
+                      id={`q-${qi}-text`}
+                      className="textarea"
+                      value={q.content}
+                      onChange={(e) => updateQuestion(qi, 'content', e.target.value)}
+                      placeholder="Enter the question"
+                    />
+                  </div>
 
-      {questions.map((q, qi) => (
-        <div key={qi} style={s.qCard}>
-          <div style={s.qHeader}>
-            <strong style={{ fontSize: '0.9rem' }}>Question {qi + 1}</strong>
-            <button style={s.btnDanger} onClick={() => removeQuestion(qi)} disabled={questions.length === 1}>Remove</button>
-          </div>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label className="label" htmlFor={`q-${qi}-marks`}>
+                        Marks
+                      </label>
+                      <input
+                        id={`q-${qi}-marks`}
+                        className="input"
+                        type="number"
+                        min={1}
+                        value={q.marks}
+                        onChange={(e) => updateQuestion(qi, 'marks', Number(e.target.value))}
+                      />
+                    </div>
+                    <div className="field">
+                      <span className="label">Answer type</span>
+                      <div className="hint" style={{ paddingTop: 8 }}>
+                        Single correct option (MCQ)
+                      </div>
+                    </div>
+                  </div>
 
-          <div style={s.field}>
-            <label style={s.label}>Question Text </label>
-            <textarea
-              style={{ ...s.input, resize: 'vertical', minHeight: 60 }}
-              value={q.content}
-              onChange={e => updateQuestion(qi, 'content', e.target.value)}
-              placeholder="Enter question here…"
-            />
-          </div>
+                  <div className="form-section">
+                    <div className="form-section-title">Options — select the correct answer</div>
+                    {q.options.map((opt, oi) => (
+                      <div
+                        key={oi}
+                        style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}
+                      >
+                        <label
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            fontSize: 12,
+                            color: 'var(--ink-3)',
+                            width: 76,
+                            flex: 'none',
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name={`correct-${qi}`}
+                            checked={opt.is_correct}
+                            onChange={() => updateOption(qi, oi, 'is_correct', true)}
+                          />
+                          Correct
+                        </label>
+                        <span className="option-key">{LETTERS[oi] ?? oi + 1}</span>
+                        <input
+                          className="input"
+                          value={opt.content}
+                          onChange={(e) => updateOption(qi, oi, 'content', e.target.value)}
+                          placeholder={`Option ${LETTERS[oi] ?? oi + 1}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ))}
 
-          <div style={s.row}>
-            <div style={s.field}>
-              <label style={s.label}>Marks</label>
-              <input style={s.input} type="number" min={1} value={q.marks} onChange={e => updateQuestion(qi, 'marks', Number(e.target.value))} />
+            <div className="panel">
+              <div className="panel-body" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <button type="button" className="btn" onClick={addQuestionRow}>
+                  Add another question
+                </button>
+                <span className="panel-note">
+                  {questions.length} question{questions.length > 1 ? 's' : ''} · {totalMarks} marks total
+                </span>
+              </div>
+              <div className="panel-foot">
+                <button type="button" className="btn" onClick={() => setStep(1)}>
+                  Back to details
+                </button>
+                <button type="button" className="btn btn-primary" onClick={handleSaveQuestions} disabled={submitting}>
+                  {submitting ? 'Saving…' : 'Save questions'}
+                </button>
+              </div>
             </div>
-          </div>
-
-          <label style={{ ...s.label, marginBottom: '0.5rem', display: 'block' }}>Options (select correct answer)</label>
-          {q.options.map((opt, oi) => (
-            <div key={oi} style={s.optRow}>
-              <input
-                type="radio"
-                name={`correct-${qi}`}
-                checked={opt.is_correct}
-                onChange={() => updateOption(qi, oi, 'is_correct', true)}
-              />
-              <input
-                style={{ ...s.input, flex: 1 }}
-                value={opt.content}
-                onChange={e => updateOption(qi, oi, 'content', e.target.value)}
-                placeholder={`Option ${String.fromCharCode(65 + oi)}`}
-              />
-            </div>
-          ))}
-        </div>
-      ))}
-
-      <button style={s.btnAdd} onClick={addQuestionRow}>+ Add Question</button>
-
-      <div style={s.actions}>
-        <button style={s.btnOutline} onClick={() => setStep(1)}>← Back</button>
-        <button style={s.btnPrimary} onClick={handleSaveQuestions} disabled={submitting}>
-          {submitting ? 'Saving…' : ' Save & Finish'}
-        </button>
+          </>
+        )}
       </div>
-    </div>
+    </AppShell>
   );
 };
 

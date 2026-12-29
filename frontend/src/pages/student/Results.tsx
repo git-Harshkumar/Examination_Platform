@@ -1,22 +1,25 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getMyResults, getMyResultById } from '../../api/exam.api';
-import ExamResultDetailView, {
-  type ResultResponseItem,
-  type ResultSummary,
-} from '../../component/ExamResultDetailView';
+import { getMyResults } from '../../api/exam.api';
+import AppShell from '../../component/AppShell';
+import { PASS_MARK, fmtDateTime, fmtDuration, pct, scoreTone } from '../../lib/format';
 
-interface Result extends ResultSummary {}
-interface DetailResult extends Result { responses: ResultResponseItem[]; }
+interface Result {
+  id: number;
+  score: number;
+  total_marks: number;
+  percentage: string;
+  submitted_at: string | null;
+  exam_title: string;
+  duration_mins: number;
+}
 
 const Results = () => {
   const navigate = useNavigate();
 
-  const [results,       setResults]       = useState<Result[]>([]);
-  const [detail,        setDetail]        = useState<DetailResult | null>(null);
-  const [loading,       setLoading]       = useState<boolean>(true);
-  const [detailLoading, setDetailLoading] = useState<boolean>(false);
-  const [error,         setError]         = useState<string>('');
+  const [results, setResults] = useState<Result[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string>('');
 
   useEffect(() => {
     const fetchResults = async () => {
@@ -24,7 +27,7 @@ const Results = () => {
         const res = await getMyResults();
         setResults(res.data.results);
       } catch {
-        setError('Failed to load results');
+        setError('Failed to load results. Check that the API is reachable and try again.');
       } finally {
         setLoading(false);
       }
@@ -32,102 +35,136 @@ const Results = () => {
     fetchResults();
   }, []);
 
-  const viewDetail = async (resultId: number) => {
-    setDetailLoading(true);
-    try {
-      const res = await getMyResultById(resultId);
-      setDetail({ ...res.data.result, responses: res.data.responses ?? [] });
-    } catch {
-      alert('Failed to load result details');
-    } finally {
-      setDetailLoading(false);
-    }
-  };
-
-  const getPct   = (pct: string) => Number(pct);
-  const getColor = (pct: string) => getPct(pct) >= 75 ? '#065f46' : getPct(pct) >= 50 ? '#92400e' : '#991b1b';
-  const getBg    = (pct: string) => getPct(pct) >= 75 ? '#d1fae5' : getPct(pct) >= 50 ? '#fef3c7' : '#fee2e2';
-  const getLabel = (pct: string) => getPct(pct) >= 50 ? 'Pass' : 'Fail';
-
-  if (detail) {
-    return (
-      <ExamResultDetailView
-        result={detail}
-        responses={detail.responses}
-        topBack={{ label: '← Back to Results', onClick: () => setDetail(null) }}
-        onAllResults={() => setDetail(null)}
-        onDashboard={() => navigate('/student')}
-      />
-    );
-  }
+  const submitted = results.filter((r) => r.submitted_at);
+  const best = submitted.reduce((max, r) => Math.max(max, pct(r.percentage)), 0);
+  const average = submitted.length
+    ? submitted.reduce((sum, r) => sum + pct(r.percentage), 0) / submitted.length
+    : 0;
+  const passed = submitted.filter((r) => pct(r.percentage) >= PASS_MARK).length;
 
   return (
-    <div style={s.page}>
-      <button style={s.back} onClick={() => navigate('/student')}> Back to Dashboard</button>
-      <h1 style={s.title}>My Results</h1>
-
-      {loading && <p style={s.info}>Loading results…</p>}
-      {error   && <p style={s.errorText}>{error}</p>}
-
-      {!loading && results.length === 0 && (
-        <div style={s.empty}>You haven't completed any exams yet.</div>
-      )}
-
-      <div style={s.grid}>
-        {results.map(r => (
-          <div key={r.id} style={s.card}>
-            <div style={s.cardTop}>
-              <h3 style={s.cardTitle}>{r.exam_title}</h3>
-              <span style={{ ...s.badge, background: getBg(r.percentage), color: getColor(r.percentage) }}>
-                {getLabel(r.percentage)}
-              </span>
-            </div>
-
-            <div style={s.scoreArea}>
-              <span style={{ fontSize: '2rem', fontWeight: 800, color: getColor(r.percentage) }}>
-                {r.percentage}%
-              </span>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>
-                {r.score} / {r.total_marks} marks
-              </span>
-            </div>
-
-            <div style={s.meta}>
-              <span>⏱ {r.duration_mins} min</span>
-              <span>{r.submitted_at ? new Date(r.submitted_at).toLocaleDateString() : '—'}</span>
-            </div>
-
-            <button
-              style={s.btnPrimary}
-              onClick={() => viewDetail(r.id)}
-              disabled={detailLoading}
-            >
-              {detailLoading ? 'Loading…' : 'View Details'}
+    <AppShell active="results">
+      <div className="container">
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">My results</h1>
+            <p className="page-sub">Marks and answer sheets for examinations you have submitted.</p>
+          </div>
+          <div className="page-actions">
+            <button type="button" className="btn" onClick={() => navigate('/student')}>
+              Back to examinations
             </button>
           </div>
-        ))}
+        </div>
+
+        <div className="kpis">
+          <div className="kpi">
+            <div className="kpi-label">Submitted papers</div>
+            <div className="kpi-value">{submitted.length}</div>
+          </div>
+          <div className="kpi">
+            <div className="kpi-label">Passed</div>
+            <div className="kpi-value">{passed}</div>
+            <div className="kpi-note">Pass mark {PASS_MARK}%</div>
+          </div>
+          <div className="kpi">
+            <div className="kpi-label">Average score</div>
+            <div className="kpi-value">{average ? `${average.toFixed(1)}%` : '—'}</div>
+          </div>
+          <div className="kpi">
+            <div className="kpi-label">Best score</div>
+            <div className="kpi-value">{best ? `${best}%` : '—'}</div>
+          </div>
+        </div>
+
+        {error && <div className="notice notice-error">{error}</div>}
+
+        <div className="panel">
+          <div className="panel-head">
+            <span className="panel-title">Result statement</span>
+            <span className="panel-note">Most recent submission first</span>
+          </div>
+
+          {loading && (
+            <div className="loading-state">
+              <div className="spinner" />
+              Loading results…
+            </div>
+          )}
+
+          {!loading && !error && results.length === 0 && (
+            <div className="empty-state">
+              <h3>No results yet</h3>
+              <p>Results appear here after you submit an examination.</p>
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/student')}>
+                View examinations
+              </button>
+            </div>
+          )}
+
+          {!loading && results.length > 0 && (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th style={{ width: '32%' }}>Examination</th>
+                    <th>Submitted on</th>
+                    <th className="mid">Duration</th>
+                    <th className="num">Marks</th>
+                    <th className="num">Percentage</th>
+                    <th>Result</th>
+                    <th style={{ textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {results.map((r) => {
+                    const percentage = pct(r.percentage);
+                    const tone = scoreTone(percentage);
+                    const toneColor = tone === 'ok' ? '#1c6b3a' : tone === 'warn' ? '#8a5a05' : '#a52a22';
+                    return (
+                      <tr key={r.id}>
+                        <td>
+                          <span className="primary-cell">{r.exam_title}</span>
+                        </td>
+                        <td>{r.submitted_at ? fmtDateTime(r.submitted_at) : <span className="badge badge-warn">In progress</span>}</td>
+                        <td className="mid">{fmtDuration(r.duration_mins)}</td>
+                        <td className="num">
+                          {r.score} / {r.total_marks}
+                        </td>
+                        <td className="num" style={{ color: r.submitted_at ? toneColor : undefined, fontWeight: 600 }}>
+                          {r.submitted_at ? `${percentage}%` : '—'}
+                        </td>
+                        <td>
+                          {r.submitted_at ? (
+                            <span className={percentage >= PASS_MARK ? 'badge badge-ok' : 'badge badge-bad'}>
+                              {percentage >= PASS_MARK ? 'Pass' : 'Fail'}
+                            </span>
+                          ) : (
+                            <span className="badge">Not submitted</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="actions">
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => navigate(`/student/results/${r.id}`)}
+                            >
+                              View answer sheet
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </AppShell>
   );
-};
-
-const s: Record<string, CSSProperties> = {
-  page:      { width: '100%', padding: '1.5rem clamp(1rem, 4vw, 2.5rem)', fontFamily: "'Inter', system-ui, sans-serif", background: '#f7f8fa', minHeight: '100dvh' },
-  back:      { background: 'none', border: 'none', color: '#4f46e5', cursor: 'pointer', fontSize: '0.875rem', padding: 0, marginBottom: '0.75rem', fontFamily: "'Inter', sans-serif", fontWeight: 500 },
-  title:     { fontSize: '1.6rem', fontWeight: 800, marginBottom: '1.5rem', letterSpacing: '-0.02em', color: '#111827' },
-
-  info:      { color: '#6b7280', textAlign: 'center', padding: '2rem' },
-  errorText: { color: '#dc2626', textAlign: 'center', padding: '1rem' },
-  empty:     { textAlign: 'center', padding: '3rem', color: '#6b7280', background: '#fff', borderRadius: 10, border: '1px dashed #e2e8f0' },
-
-  grid:      { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem' },
-  card:      { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10, padding: '1.4rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', boxShadow: '0 1px 3px rgba(0,0,0,.05)' },
-  cardTop:   { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' },
-  cardTitle: { fontSize: '1rem', fontWeight: 700, margin: 0, color: '#111827' },
-  badge:     { fontSize: '0.72rem', padding: '0.2rem 0.65rem', borderRadius: 999, fontWeight: 600, whiteSpace: 'nowrap' as const },
-  scoreArea: { display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '0.5rem 0', gap: '0.2rem' },
-  meta:      { display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#9ca3af' },
-  btnPrimary:{ background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 8, padding: '0.6rem', cursor: 'pointer', fontWeight: 600, fontSize: '0.875rem', fontFamily: "'Inter', sans-serif" },
 };
 
 export default Results;
