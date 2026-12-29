@@ -412,7 +412,7 @@ DECLARE
      AND r.submitted_at IS NOT NULL
    ORDER BY r.score DESC, r.submitted_at ASC;
 
-  rec         cur_results%ROWTYPE;
+  rec         RECORD;  -- a cursor%ROWTYPE is not a valid type; %ROWTYPE only names a table or view
   v_rank      BIGINT := 0;
 BEGIN
   OPEN cur_results;
@@ -474,7 +474,7 @@ DECLARE
    WHERE r.id = p_result_id
    ORDER BY q.order_no;
 
-  rec              cur_questions%ROWTYPE;
+  rec              RECORD;  -- a cursor%ROWTYPE is not a valid type; %ROWTYPE only names a table or view
   v_resp           RECORD;
   v_correct_text   TEXT;
 BEGIN
