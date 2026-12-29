@@ -171,7 +171,7 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 table.data tbody tr:hover { background: #f8fafc; }
 table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.data .mid { text-align: center; }
-table.data .primary-cell { font-weight: 600; color: var(--ink); }
+table.data .primary-cell { display: inline-block; min-width: 200px; font-weight: 600; color: var(--ink); }
 table.data .sub-cell { display: block; margin-top: 1px; font-size: 12px; color: var(--ink-4); }
 table.data .actions { display: flex; gap: 6px; flex-wrap: nowrap; justify-content: flex-end; }
 table.data tfoot td {
@@ -477,6 +477,9 @@ table.data tfoot td {
   .appbar-user { margin-left: auto; padding: 10px 0; }
   .container { padding: 16px; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  /* Keep table columns readable on a phone and let the wrapper scroll. */
+  table.data { min-width: 720px; }
+  .table-wrap { -webkit-overflow-scrolling: touch; }
   .exam-main { padding: 12px; }
   .exam-bar { flex-wrap: wrap; gap: 10px; }
   .page-title { font-size: 19px; }
