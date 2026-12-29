@@ -18,7 +18,7 @@ A full-stack web application for managing and conducting online examinations. Ad
 | Technology | Purpose |
 |---|---|
 | Node.js + Express 5 | REST API server |
-| PostgreSQL + `pg` | Relational database |
+| PostgreSQL + `pg` | Relational database (hosted on Supabase) |
 | JSON Web Tokens (JWT) | Authentication |
 | bcryptjs | Password hashing |
 | dotenv | Environment config |
@@ -31,7 +31,7 @@ A full-stack web application for managing and conducting online examinations. Ad
 DBMS/
 ├── backend/
 │   ├── app.js                  # Express entry point
-│   ├── .env                    # Backend environment variables
+│   ├── .env.example            # Backend environment template (copy to .env)
 │   ├── scripts/
 │   │   ├── setup.sql           # Full DB schema + seed data
 │   │   ├── setup_render.sql    # DB schema for Render deployment
@@ -96,26 +96,49 @@ cd DBMS
 
 ### 2. Set Up the Database
 
-Run the SQL setup script to create all tables and seed demo data:
+Create a Supabase project, then create the tables, triggers, procedures and functions:
 
 ```bash
-psql -U <your_pg_user> -d <your_database> -f backend/scripts/setup.sql
+cd backend
+cp .env.example .env      # then fill in DATABASE_URL (see step 3)
+npm install
+npm run db:setup -- --yes # applies scripts/setup.sql in one transaction
+npm run seed              # optional demo users
+npm run db:check          # confirms the connection
 ```
 
-> For Render deployments, use `setup_render.sql` instead.
+`npm run db:setup` refuses to run against a non-local database without `--yes`, because
+`setup.sql` starts by dropping every table.
+
+With `psql` you can apply the same file directly:
+
+```bash
+psql "$DATABASE_URL" -f backend/scripts/setup.sql
+```
+
+> `setup.sql` creates everything the app uses (tables, indexes, 3 triggers, 3 procedures,
+> 2 functions, 2 cursor functions). `setup_render.sql` is the tables-and-indexes-only
+> subset kept from the earlier Render Postgres setup.
 
 ---
 
 ### 3. Configure the Backend
 
-Create `backend/.env`:
+Copy `backend/.env.example` to `backend/.env` and fill it in. The database part:
 
 ```env
+DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+DB_SSL=true
+DB_POOL_MAX=5
 PORT=3000
-DATABASE_URL=postgresql://<user>:<password>@<host>:<port>/<database>
 JWT_SECRET=your_jwt_secret_key
 CLIENT_ORIGIN=http://localhost:5173
 ```
+
+Use the **Session pooler** connection string from the Supabase dashboard
+(*Project Settings -> Database -> Connection string -> Session pooler*). See
+[Connecting to Supabase](#-connecting-to-supabase) for why, and for the rest of the
+variables.
 
 ---
 
@@ -222,6 +245,7 @@ npm run seed
 | Start (dev) | `npm run dev` | Run with `nodemon` (auto-reload) |
 | Seed DB | `npm run seed` | Insert demo users |
 | Check DB | `npm run db:check` | Verify DB connection |
+| Apply schema | `npm run db:setup` | Apply `scripts/setup.sql` (add `-- --yes` for a non-local DB) |
 
 ### Frontend (`cd frontend`)
 
@@ -236,11 +260,114 @@ npm run seed
 
 ## 🌐 Deployment
 
-This project is configured for deployment on **Render**:
+This project is configured for deployment on **Render**, with the database on **Supabase**.
 
-- Use `setup_render.sql` for the PostgreSQL database.
-- Set all environment variables in the Render dashboard.
-- The `CLIENT_ORIGIN` variable must be set to your deployed frontend URL to allow CORS.
+- Backend: a Render web service, root directory `backend`, build `npm install`, start `npm start`.
+- Frontend: any static host; set `VITE_API_URL` to the backend's `/api` URL at build time.
+- Set `CLIENT_ORIGIN` on the backend to the deployed frontend URL so CORS allows it.
+- Run `npm run db:setup -- --yes` once against the new database, then `npm run seed` if you want the demo accounts.
+
+---
+
+## 🔌 Connecting to Supabase
+
+### Which connection string to use
+
+Use the **Session pooler** string, port **5432**, on the `pooler.supabase.com` host. Get it
+from the Supabase dashboard (*Connect -> Session pooler*):
+
+```
+postgresql://postgres.<project-ref>:<password>@<pooler-host>:5432/postgres
+```
+
+Two things about that string:
+
+- `postgres.<project-ref>` is the pooler's username form; the project reference is part of the
+  username, not a separate parameter.
+- `<pooler-host>` looks like `aws-0-<region>.pooler.supabase.com`, but the number in it is a
+  pooler cluster index, not the region, and a region can have more than one. Copy the host from
+  the dashboard rather than building it.
+
+### Why not the direct connection
+
+The direct string (`db.<project-ref>.supabase.co:5432`) resolves to an **IPv6 address only**
+unless the project buys the IPv4 add-on, and Render's outbound network has no IPv6, so a
+direct connection from a Render service fails to connect at all. The shared pooler is
+IPv4-only on every plan, in both modes, so it works from Render. (The other way out is the
+IPv4 add-on, which swaps the project's AAAA record for an A record; the pooler needs no add-on.)
+
+### Why the session pooler and not the transaction pooler
+
+Both poolers are IPv4 and both work. The session pooler is the safer default here because
+this app relies on ordinary Postgres behaviour: each request may use a transaction
+(`BEGIN` … `COMMIT` on one pooled client, in `studentController` and `adminController`),
+and some queries rely on the triggers and procedures created by `setup.sql`.
+
+If you switch to the transaction pooler (port **6543**), the code still works as written:
+every query is a single unnamed statement sent on one connection, and every transaction runs
+on one client obtained with `pool.connect()`. No change is needed — but the shared pooler does
+not support prepared statements in transaction mode, and session state does not carry between
+statements, so named prepared statements, `SET`, `LISTEN` or advisory locks would break there.
+
+Render's own guide recommends transaction mode for request/response web services and session
+mode for processes that depend on session state. This app is set up for session mode because
+that is what was asked for, and because it keeps the connection behaving like a direct one.
+If you would rather follow Render's default, change the port in `DATABASE_URL` from `5432` to
+`6543`; nothing else in the code needs to change, per the caveats above.
+
+### Connection budget
+
+Session-mode clients each hold one backend connection for as long as the client keeps it open,
+and those count against the database's `max_connections`. Transaction-mode clients count
+against the pooler's client limit instead. Either way:
+
+```
+max instances x DB_POOL_MAX  <=  the limit for the mode you use
+```
+
+A Supabase Small compute instance allows 90 direct connections and 400 pooler clients, so one
+Render instance with `DB_POOL_MAX=5` is comfortable. Raise the pool only after checking that
+math, and remember every extra instance opens its own pool.
+
+Reference: [How to connect a Render service to Supabase Postgres](https://render.com/articles/how-to-connect-a-render-service-to-supabase-postgres).
+
+### Connection settings in the code
+
+`backend/src/config/db.js` is the only place the database is configured:
+
+| Env var | Meaning |
+|---|---|
+| `DATABASE_URL` | The full connection string. Required. No host or password is in the code. |
+| `DB_SSL` | TLS. Defaults to on; `false` only for a local Postgres without TLS. |
+| `DB_SSL_CA` | Optional. Supabase's root CA as a file path or PEM text, to verify the certificate chain instead of only encrypting. |
+| `DB_POOL_MAX` | Max connections in the app's pool. Default 5. |
+
+The pool is deliberately small: a pooler shares a limited number of client slots per
+project, and each extra app instance multiplies its own connections.
+
+### TLS verification
+
+The code sets `ssl` explicitly, so it refuses to connect without encryption. That is the same
+guarantee as `sslmode=require`, which also encrypts without verifying the server.
+
+To verify the server as well, download the database root certificate from the Supabase
+dashboard (*Project Settings -> Database -> SSL Configuration -> Download certificate*) and
+point `DB_SSL_CA` at the file, or paste its PEM text. The code then sets
+`rejectUnauthorized: true` and checks the chain against that CA. Without it, the connection is
+encrypted but a man-in-the-middle with a forged certificate would not be caught.
+
+### Env vars to set on Render
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | Session pooler string (secret) |
+| `DB_SSL` | `true` |
+| `DB_POOL_MAX` | `5` (lower it if you run several instances) |
+| `JWT_SECRET` | a long random string |
+| `JWT_EXPIRES_IN` | `7d` |
+| `CLIENT_ORIGIN` | your deployed frontend URL |
+
+`PORT` is provided by Render; don't set it manually.
 
 ---
 

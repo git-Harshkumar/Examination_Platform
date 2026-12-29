@@ -8,7 +8,8 @@
     "start": "node app.js",
     "dev": "nodemon app.js",
     "seed": "node scripts/seedDemoUsers.js",
-    "db:check": "node scripts/checkDb.js"
+    "db:check": "node scripts/checkDb.js",
+    "db:setup": "node scripts/applySchema.js"
   },
   "keywords": [],
   "author": "",
