@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { initials } from '../lib/format';
 
 type NavKey = 'exams' | 'results' | 'new-exam' | 'profile';
 
@@ -62,7 +63,7 @@ const AppShell = ({ active, children }: AppShellProps) => {
           </nav>
 
           <div className="appbar-user">
-            <div className="user-chip">
+            <div className="user-chip" data-initials={initials(user?.name)}>
               <span className="name">{user?.name ?? 'Signed in'}</span>
               <span className="role">{isAdmin ? 'Administrator' : 'Student'}</span>
             </div>

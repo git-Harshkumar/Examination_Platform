@@ -63,7 +63,11 @@ const StudentDashboard = () => {
     open: exams.filter((e) => stateOf(e) === 'available' || stateOf(e) === 'in-progress').length,
     inProgress: exams.filter((e) => stateOf(e) === 'in-progress').length,
     completed: exams.filter((e) => stateOf(e) === 'completed').length,
+    closed: exams.filter((e) => stateOf(e) === 'closed').length,
+    upcoming: exams.filter((e) => stateOf(e) === 'upcoming').length,
   };
+  // Share of the published papers that can be attempted right now (meter only).
+  const openShare = exams.length > 0 ? Math.round((counts.open / exams.length) * 100) : 0;
 
   const statusBadge = (state: ExamState) => {
     if (state === 'completed') return <span className="badge badge-ok">Completed</span>;
@@ -91,24 +95,39 @@ const StudentDashboard = () => {
           </div>
         </div>
 
-        <div className="kpis">
-          <div className="kpi">
-            <div className="kpi-label">Examinations</div>
-            <div className="kpi-value">{exams.length}</div>
+        <section className="stat-band" aria-label="Examination summary">
+          <div className="stat-hero">
+            <div className="stat-label">Open now</div>
+            <div className="stat-hero-line">
+              <span className="stat-hero-value">{counts.open}</span>
+              <span className="stat-hero-of">of {exams.length} papers</span>
+            </div>
+            <div className="meter" aria-hidden="true">
+              <span style={{ width: `${openShare}%` }} />
+            </div>
+            <div className="stat-foot">
+              {counts.closed} closed · {counts.upcoming} opening later
+            </div>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">Open now</div>
-            <div className="kpi-value">{counts.open}</div>
+
+          <div className="stat-grid">
+            <div className="stat">
+              <span className="stat-label">Examinations</span>
+              <span className="stat-value">{exams.length}</span>
+              <span className="stat-note">Published to you</span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">In progress</span>
+              <span className="stat-value">{counts.inProgress}</span>
+              <span className="stat-note">Attempts you can resume</span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">Completed</span>
+              <span className="stat-value">{counts.completed}</span>
+              <span className="stat-note">Submitted and marked</span>
+            </div>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">In progress</div>
-            <div className="kpi-value">{counts.inProgress}</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Completed</div>
-            <div className="kpi-value">{counts.completed}</div>
-          </div>
-        </div>
+        </section>
 
         {error && <div className="notice notice-error">{error}</div>}
 
@@ -160,7 +179,7 @@ const StudentDashboard = () => {
                         <td className="mid">
                           {exam.total_marks ?? 0}
                           {Number(exam.negative_marks || 0) > 0 && (
-                            <span className="sub-cell">−{exam.negative_marks} per wrong answer</span>
+                            <span className="sub-cell">−{exam.negative_marks} per wrong</span>
                           )}
                         </td>
                         <td>

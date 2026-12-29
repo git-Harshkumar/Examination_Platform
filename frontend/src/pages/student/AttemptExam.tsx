@@ -236,6 +236,9 @@ const AttemptExam = () => {
   };
 
   const timerClass = timeLeft <= 60 ? 'timer is-critical' : timeLeft <= 300 ? 'timer is-warn' : 'timer';
+  // Share of the allotted time still left, for the rail under the header.
+  const totalSeconds = Math.max(1, Number(exam?.duration_mins || 0) * 60);
+  const elapsedPct = Math.min(100, Math.max(0, Math.round(((totalSeconds - timeLeft) / totalSeconds) * 100)));
 
   const saveStatus = pendingSaves > 0
     ? 'Saving…'
@@ -342,6 +345,10 @@ const AttemptExam = () => {
           </div>
         </div>
       </header>
+
+      <div className="time-track" aria-hidden="true">
+        <span style={{ width: `${100 - elapsedPct}%` }} />
+      </div>
 
       <div className="exam-strip">
         <span className="item">
@@ -500,15 +507,27 @@ const AttemptExam = () => {
           </div>
 
           <div className="side-block">
-            <button
-              type="button"
-              className="btn btn-primary btn-block"
-              onClick={() => setConfirmOpen(true)}
-              disabled={submitting}
-            >
-              {submitting ? 'Submitting…' : 'Submit examination'}
-            </button>
-            <p className="hint" style={{ marginTop: 8 }}>
+            <div className="submit-card">
+              <div className="submit-title">Finish the paper</div>
+              <div className="submit-figure">
+                <b>{answeredCount}</b>
+                <span>of {total} answered</span>
+              </div>
+              <p className="hint">
+                {total - answeredCount === 0
+                  ? 'Every question has an answer recorded.'
+                  : `${total - answeredCount} question${total - answeredCount === 1 ? '' : 's'} still unanswered.`}
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => setConfirmOpen(true)}
+                disabled={submitting}
+              >
+                {submitting ? 'Submitting…' : 'Submit examination'}
+              </button>
+            </div>
+            <p className="hint" style={{ marginTop: 10 }}>
               Submitting ends the attempt. Answers cannot be changed afterwards.
             </p>
           </div>
