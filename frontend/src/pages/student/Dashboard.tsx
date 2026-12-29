@@ -16,9 +16,13 @@ interface Exam {
   total_marks: number;
   result_id: number | null;
   submitted_at: string | null;
+  negative_marks?: number;
+  shuffle_questions?: boolean;
+  /** Computed by the API: 'open' | 'upcoming' | 'closed'. */
+  window_status?: 'open' | 'upcoming' | 'closed';
 }
 
-type ExamState = 'completed' | 'in-progress' | 'available';
+type ExamState = 'completed' | 'in-progress' | 'available' | 'upcoming' | 'closed';
 
 const StudentDashboard = () => {
   const { user } = useAuth();
@@ -42,14 +46,21 @@ const StudentDashboard = () => {
     fetchExams();
   }, []);
 
+  /**
+   * A submitted attempt is always "completed". Otherwise the examination's own
+   * window decides: a closed paper stays in the list, marked closed, instead of
+   * disappearing.
+   */
   const stateOf = (exam: Exam): ExamState => {
     if (exam.submitted_at) return 'completed';
+    if (exam.window_status === 'closed') return 'closed';
     if (exam.result_id) return 'in-progress';
+    if (exam.window_status === 'upcoming') return 'upcoming';
     return 'available';
   };
 
   const counts = {
-    available: exams.filter((e) => stateOf(e) === 'available').length,
+    open: exams.filter((e) => stateOf(e) === 'available' || stateOf(e) === 'in-progress').length,
     inProgress: exams.filter((e) => stateOf(e) === 'in-progress').length,
     completed: exams.filter((e) => stateOf(e) === 'completed').length,
   };
@@ -57,6 +68,8 @@ const StudentDashboard = () => {
   const statusBadge = (state: ExamState) => {
     if (state === 'completed') return <span className="badge badge-ok">Completed</span>;
     if (state === 'in-progress') return <span className="badge badge-warn">In progress</span>;
+    if (state === 'upcoming') return <span className="badge">Opens later</span>;
+    if (state === 'closed') return <span className="badge badge-bad">Closed</span>;
     return <span className="badge badge-info">Available</span>;
   };
 
@@ -80,12 +93,12 @@ const StudentDashboard = () => {
 
         <div className="kpis">
           <div className="kpi">
-            <div className="kpi-label">Open examinations</div>
+            <div className="kpi-label">Examinations</div>
             <div className="kpi-value">{exams.length}</div>
           </div>
           <div className="kpi">
-            <div className="kpi-label">Not started</div>
-            <div className="kpi-value">{counts.available}</div>
+            <div className="kpi-label">Open now</div>
+            <div className="kpi-value">{counts.open}</div>
           </div>
           <div className="kpi">
             <div className="kpi-label">In progress</div>
@@ -101,8 +114,8 @@ const StudentDashboard = () => {
 
         <div className="panel">
           <div className="panel-head">
-            <span className="panel-title">Available examinations</span>
-            <span className="panel-note">Published and open for submission</span>
+            <span className="panel-title">Examination list</span>
+            <span className="panel-note">Includes papers whose window has closed</span>
           </div>
 
           {loading && (
@@ -144,7 +157,12 @@ const StudentDashboard = () => {
                         </td>
                         <td className="mid">{fmtDuration(exam.duration_mins)}</td>
                         <td className="mid">{exam.total_questions ?? 0}</td>
-                        <td className="mid">{exam.total_marks ?? 0}</td>
+                        <td className="mid">
+                          {exam.total_marks ?? 0}
+                          {Number(exam.negative_marks || 0) > 0 && (
+                            <span className="sub-cell">−{exam.negative_marks} per wrong answer</span>
+                          )}
+                        </td>
                         <td>
                           <span style={{ display: 'block', whiteSpace: 'nowrap' }}>
                             {fmtDateTime(exam.starts_at)}
@@ -156,7 +174,7 @@ const StudentDashboard = () => {
                         <td>{statusBadge(state)}</td>
                         <td>
                           <div className="actions">
-                            {state === 'completed' ? (
+                            {state === 'completed' && (
                               <button
                                 type="button"
                                 className="btn btn-sm"
@@ -168,13 +186,24 @@ const StudentDashboard = () => {
                               >
                                 View result
                               </button>
-                            ) : (
+                            )}
+                            {(state === 'available' || state === 'in-progress') && (
                               <button
                                 type="button"
                                 className="btn btn-sm btn-primary"
                                 onClick={() => navigate(`/student/exams/${exam.id}`)}
                               >
                                 {state === 'in-progress' ? 'Resume examination' : 'Start examination'}
+                              </button>
+                            )}
+                            {state === 'upcoming' && (
+                              <button type="button" className="btn btn-sm" disabled>
+                                Opens {fmtDateTime(exam.starts_at)}
+                              </button>
+                            )}
+                            {state === 'closed' && (
+                              <button type="button" className="btn btn-sm" disabled>
+                                {exam.result_id ? 'Attempt not submitted' : 'Window closed'}
                               </button>
                             )}
                           </div>
@@ -189,8 +218,8 @@ const StudentDashboard = () => {
 
           <div className="panel-foot" style={{ justifyContent: 'space-between' }}>
             <span className="panel-note">
-              Answers are recorded when the examination is submitted. Do not close the examination window while
-              attempting.
+              Answers are saved as you select them, so a refresh or a dropped connection does not lose progress. The
+              examination still submits automatically when the timer reaches zero.
             </span>
           </div>
         </div>

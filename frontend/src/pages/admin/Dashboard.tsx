@@ -137,7 +137,7 @@ const AdminDashboard = () => {
                     <th>Opens / closes</th>
                     <th className="num">Attempts</th>
                     <th>Status</th>
-                    <th style={{ textAlign: 'right', width: 250 }}>Actions</th>
+                    <th style={{ textAlign: 'right', width: 320 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -169,6 +169,13 @@ const AdminDashboard = () => {
                             onClick={() => handleTogglePublish(exam.id)}
                           >
                             {exam.is_published ? 'Unpublish' : 'Publish'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => navigate(`/admin/exams/${exam.id}/edit`)}
+                          >
+                            Edit paper
                           </button>
                           <button
                             type="button"

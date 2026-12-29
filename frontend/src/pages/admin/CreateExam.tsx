@@ -19,6 +19,10 @@ type ExamForm = {
   duration_mins: number;
   starts_at: string;
   ends_at: string;
+  /** Marks deducted for each wrong answer. 0 means no negative marking. */
+  negative_marks: number;
+  /** Serve the paper in a different order for each candidate. */
+  shuffle_questions: boolean;
 };
 
 const LETTERS = 'ABCDEFGH';
@@ -44,6 +48,8 @@ const CreateExam = () => {
     duration_mins: 30,
     starts_at: '',
     ends_at: '',
+    negative_marks: 0,
+    shuffle_questions: false,
   });
 
   const [questions, setQuestions] = useState<Question[]>([emptyQuestion()]);
@@ -181,6 +187,13 @@ const CreateExam = () => {
             <div className="kpi-label">Total marks</div>
             <div className="kpi-value">{step === 2 ? totalMarks : '—'}</div>
           </div>
+          <div className="kpi">
+            <div className="kpi-label">Negative marking</div>
+            <div className="kpi-value">
+              {Number(examForm.negative_marks) > 0 ? `−${examForm.negative_marks}` : 'None'}
+            </div>
+            <div className="kpi-note">{examForm.shuffle_questions ? 'Questions shuffled' : 'Fixed question order'}</div>
+          </div>
         </div>
 
         {error && <div className="notice notice-error">{error}</div>}
@@ -260,6 +273,49 @@ const CreateExam = () => {
                       onChange={(e) => setExamForm((f) => ({ ...f, ends_at: e.target.value }))}
                       required
                     />
+                  </div>
+                </div>
+
+                <div className="form-section">
+                  <div className="form-section-title">Marking scheme</div>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label className="label" htmlFor="exam-negative">
+                        Negative marking
+                      </label>
+                      <input
+                        id="exam-negative"
+                        className="input"
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={examForm.negative_marks}
+                        onChange={(e) =>
+                          setExamForm((f) => ({ ...f, negative_marks: Math.max(0, Number(e.target.value)) }))
+                        }
+                      />
+                      <span className="hint">
+                        Marks deducted for each wrong answer. An unanswered question never loses marks. Leave 0 for
+                        none.
+                      </span>
+                    </div>
+                    <div className="field">
+                      <span className="label">Question order</span>
+                      <label
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink-2)' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={examForm.shuffle_questions}
+                          onChange={(e) => setExamForm((f) => ({ ...f, shuffle_questions: e.target.checked }))}
+                        />
+                        Shuffle questions for each candidate
+                      </label>
+                      <span className="hint">
+                        Every candidate sees the paper in a different order; the order stays the same when they
+                        resume.
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>

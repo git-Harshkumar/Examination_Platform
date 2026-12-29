@@ -9,7 +9,9 @@
     "dev": "nodemon app.js",
     "seed": "node scripts/seedDemoUsers.js",
     "db:check": "node scripts/checkDb.js",
-    "db:setup": "node scripts/applySchema.js"
+    "db:setup": "node scripts/applySchema.js",
+    "db:migrate": "node scripts/migrate.js",
+    "test:features": "node scripts/e2e_features.js"
   },
   "keywords": [],
   "author": "",

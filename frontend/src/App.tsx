@@ -7,9 +7,11 @@ import Login    from './pages/auth/Login';
 import Register from './pages/auth/Register';
 
 // Admin pages
-import AdminDashboard from './pages/admin/Dashboard';
-import CreateExam     from './pages/admin/CreateExam';
-import ExamResults    from './pages/admin/ExamResults';
+import AdminDashboard  from './pages/admin/Dashboard';
+import CreateExam      from './pages/admin/CreateExam';
+import ExamResults     from './pages/admin/ExamResults';
+import QuestionPaper   from './pages/admin/QuestionPaper';
+import CandidateAnswers from './pages/admin/CandidateAnswers';
 
 // Student pages
 import StudentDashboard from './pages/student/Dashboard';
@@ -44,6 +46,12 @@ const App = () => {
           }/>
           <Route path="/admin/exams/:examId/results" element={
             <ProtectedRoute role="admin"><ExamResults /></ProtectedRoute>
+          }/>
+          <Route path="/admin/exams/:examId/results/:resultId" element={
+            <ProtectedRoute role="admin"><CandidateAnswers /></ProtectedRoute>
+          }/>
+          <Route path="/admin/exams/:examId/edit" element={
+            <ProtectedRoute role="admin"><QuestionPaper /></ProtectedRoute>
           }/>
 
           {/* Student only */}

@@ -147,6 +147,7 @@ const ExamResults = () => {
                         <th className="num">Percentage</th>
                         <th>Result</th>
                         <th>Submitted</th>
+                        <th style={{ textAlign: 'right' }}>Answer sheet</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -180,6 +181,22 @@ const ExamResults = () => {
                               )}
                             </td>
                             <td>{r.submitted_at ? fmtDateTime(r.submitted_at) : '—'}</td>
+                            <td>
+                              <div className="actions" style={{ justifyContent: 'flex-end' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() => navigate(`/admin/exams/${examId}/results/${r.id}`)}
+                                  title={
+                                    r.submitted_at
+                                      ? "Open this candidate's answer sheet"
+                                      : 'Open the answers saved so far'
+                                  }
+                                >
+                                  {r.submitted_at ? 'View answers' : 'Saved answers'}
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         );
                       })}
@@ -191,7 +208,7 @@ const ExamResults = () => {
                         </td>
                         <td className="num" />
                         <td className="num">{submitted.length ? `${average.toFixed(1)}%` : '—'}</td>
-                        <td colSpan={2}>Average</td>
+                        <td colSpan={3}>Average</td>
                       </tr>
                     </tfoot>
                   </table>

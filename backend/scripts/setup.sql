@@ -29,6 +29,10 @@ CREATE TABLE exams (
   starts_at     TIMESTAMPTZ  NOT NULL,
   ends_at       TIMESTAMPTZ  NOT NULL,
   is_published  BOOLEAN      NOT NULL DEFAULT FALSE,
+  -- Marking scheme: marks deducted for each wrong answer (0 = no negative marking).
+  negative_marks INT         NOT NULL DEFAULT 0 CHECK (negative_marks >= 0),
+  -- Shuffle the question order per candidate attempt (stable across refreshes).
+  shuffle_questions BOOLEAN  NOT NULL DEFAULT FALSE,
   created_by    INT          NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
@@ -60,12 +64,17 @@ CREATE TABLE results (
   UNIQUE (exam_id, student_id)
 );
 
+-- One row per (attempt, question). Written as the candidate selects an answer,
+-- so a refresh or a dropped connection never loses progress.
 CREATE TABLE responses (
   id                 SERIAL PRIMARY KEY,
   result_id          INT  NOT NULL REFERENCES results(id) ON DELETE CASCADE,
   question_id        INT  NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
   selected_option_id INT  REFERENCES options(id),
   is_correct         BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Candidate flagged the question for review; restored with the saved answers.
+  marked_for_review  BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (result_id, question_id)
 );
 
@@ -76,6 +85,7 @@ CREATE INDEX idx_options_question   ON options(question_id);
 CREATE INDEX idx_results_exam       ON results(exam_id);
 CREATE INDEX idx_results_student    ON results(student_id);
 CREATE INDEX idx_responses_result   ON responses(result_id);
+CREATE INDEX idx_responses_question ON responses(question_id);
 
 
 -- ============================================================
@@ -117,9 +127,13 @@ EXECUTE FUNCTION trg_fn_mark_response_correct();
 -- ------------------------------------------------------------
 -- TRIGGER 2: Auto-update result score after every response
 --   Fires AFTER INSERT OR UPDATE on responses.
---   Recomputes score and total_marks for the parent result row
---   by summing marks of all questions in that result.
---   Keeps results.score always in sync without any manual call.
+--   Recomputes score and total_marks for the parent result row:
+--     score = marks of correct answers
+--             - exams.negative_marks for each wrong answer
+--   An unanswered question (selected_option_id IS NULL) never loses
+--   marks; only an answer that was actually given and is wrong does.
+--   Keeps results.score always in sync without any manual call, which
+--   is what makes per-question answer saving safe.
 -- ------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION trg_fn_sync_result_score()
@@ -129,14 +143,24 @@ AS $$
 DECLARE
   v_score       INT;
   v_total_marks INT;
+  v_negative    INT;
 BEGIN
-  -- Sum marks for correct responses
-  SELECT COALESCE(SUM(q.marks), 0)
+  -- Negative marking for this exam (0 when the paper has none).
+  SELECT COALESCE(e.negative_marks, 0)
+    INTO v_negative
+    FROM results res
+    JOIN exams   e ON e.id = res.exam_id
+   WHERE res.id = NEW.result_id;
+
+  -- Sum marks for correct responses, subtract the penalty for wrong ones.
+  SELECT COALESCE(SUM(CASE WHEN r.is_correct THEN q.marks ELSE 0 END), 0)
+         - COALESCE(v_negative, 0) * COUNT(*) FILTER (
+             WHERE r.selected_option_id IS NOT NULL AND r.is_correct = FALSE
+           )
     INTO v_score
     FROM responses r
     JOIN questions q ON q.id = r.question_id
-   WHERE r.result_id  = NEW.result_id
-     AND r.is_correct = TRUE;
+   WHERE r.result_id = NEW.result_id;
 
   -- Sum total possible marks for this result's exam
   SELECT COALESCE(SUM(q.marks), 0)

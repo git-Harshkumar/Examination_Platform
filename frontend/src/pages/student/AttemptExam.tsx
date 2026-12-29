@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { startExam, submitExam, getMyResultById } from '../../api/exam.api';
+import { startExam, saveAnswer, submitExam, getMyResultById, type SavedAnswer } from '../../api/exam.api';
 import AppShell from '../../component/AppShell';
 import ExamResultDetailView, {
   type ResultResponseItem,
@@ -18,9 +18,20 @@ interface Question {
   order_no: number;
   options: Option[];
 }
-interface ExamInfo { id: number; title: string; duration_mins: number; }
+interface ExamInfo {
+  id: number;
+  title: string;
+  duration_mins: number;
+  negative_marks?: number;
+  shuffle_questions?: boolean;
+}
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+const apiMessage = (err: unknown, fallback: string) => {
+  const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+  return message || fallback;
+};
 
 const AttemptExam = () => {
   const { examId } = useParams<{ examId: string }>();
@@ -41,6 +52,17 @@ const AttemptExam = () => {
   const [error, setError] = useState<string>('');
   const [confirmOpen, setConfirmOpen] = useState<boolean>(false);
 
+  // Per-question saving
+  const [pendingSaves, setPendingSaves] = useState<number>(0);
+  const [saveError, setSaveError] = useState<string>('');
+  const [savedCount, setSavedCount] = useState<number>(0);
+  const [resumed, setResumed] = useState<boolean>(false);
+  const resultIdRef = useRef<number | null>(null);
+  // One chain for every save, so two quick clicks on the same question reach
+  // the server in the order they were made and the last one wins.
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
+  const pendingRef = useRef<number>(0);
+
   // Post-submission state
   const [submitted, setSubmitted] = useState<boolean>(false);
   const [finalScore, setFinalScore] = useState<number>(0);
@@ -49,6 +71,32 @@ const AttemptExam = () => {
   const [loadingResult, setLoadingResult] = useState<boolean>(false);
 
   const autoSubmittedRef = useRef(false);
+
+  // ── Save one answer (or the review flag) as soon as it changes ──
+  const persist = useCallback(
+    (questionId: number, payload: { selected_option_id?: number | null; marked_for_review?: boolean }) => {
+      if (!resultIdRef.current) return;
+
+      pendingRef.current += 1;
+      setPendingSaves(pendingRef.current);
+
+      saveChain.current = saveChain.current
+        .catch(() => undefined)
+        .then(() => saveAnswer(Number(examId), { question_id: questionId, ...payload }))
+        .then(() => {
+          setSaveError('');
+          setSavedCount((n) => n + 1);
+        })
+        .catch((err: unknown) => {
+          setSaveError(apiMessage(err, 'An answer could not be saved. Check the connection.'));
+        })
+        .finally(() => {
+          pendingRef.current -= 1;
+          setPendingSaves(pendingRef.current);
+        });
+    },
+    [examId]
+  );
 
   // ── Submit ────────────────────────────────────────────────
   const handleSubmit = useCallback(async () => {
@@ -75,14 +123,12 @@ const AttemptExam = () => {
         setLoadingResult(false);
       }
     } catch (err: unknown) {
-      const message =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      setError(message || 'Failed to submit the examination. Try again.');
+      setError(apiMessage(err, 'Failed to submit the examination. Try again.'));
       setSubmitting(false);
     }
   }, [resultId, submitting, questions, answers, examId]);
 
-  // ── Load examination ──────────────────────────────────────
+  // ── Load examination (start or resume) ────────────────────
   useEffect(() => {
     const init = async () => {
       try {
@@ -91,15 +137,35 @@ const AttemptExam = () => {
           setError('Examination data not found. Return to the dashboard and try again.');
           return;
         }
+        const loadedQuestions: Question[] = res.data.questions ?? [];
         setExam(res.data.exam);
-        setQuestions(res.data.questions ?? []);
+        setQuestions(loadedQuestions);
         setResultId(res.data.result_id);
+        resultIdRef.current = res.data.result_id;
         setTimeLeft(res.data.exam.duration_mins * 60);
         setTimerStarted(true);
+
+        // Restore everything saved on this attempt: answers, review flags and
+        // the navigator position that goes with them.
+        const savedAnswers: SavedAnswer[] = res.data.answers ?? [];
+        if (savedAnswers.length > 0) {
+          const restoredAnswers: Record<number, number> = {};
+          const restoredMarked: number[] = [];
+          for (const saved of savedAnswers) {
+            if (saved.selected_option_id !== null && saved.selected_option_id !== undefined) {
+              restoredAnswers[saved.question_id] = saved.selected_option_id;
+            }
+            if (saved.marked_for_review) restoredMarked.push(saved.question_id);
+          }
+          setAnswers(restoredAnswers);
+          setMarked(restoredMarked);
+
+          const firstUnanswered = loadedQuestions.findIndex((q) => restoredAnswers[q.id] === undefined);
+          setCurrent(firstUnanswered === -1 ? 0 : firstUnanswered);
+          setResumed(true);
+        }
       } catch (err: unknown) {
-        const message =
-          (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-        setError(message || 'Failed to load the examination.');
+        setError(apiMessage(err, 'Failed to load the examination.'));
       } finally {
         setLoading(false);
       }
@@ -135,15 +201,23 @@ const AttemptExam = () => {
     .map((q, i) => (marked.includes(q.id) ? i + 1 : 0))
     .filter((n) => n > 0);
   const totalMarks = questions.reduce((sum, q) => sum + Number(q.marks || 0), 0);
+  const negative = Number(exam?.negative_marks || 0);
 
   const isMarked = (q: Question | undefined) => !!q && marked.includes(q.id);
 
   const goTo = (index: number) => setCurrent(Math.min(Math.max(index, 0), Math.max(total - 1, 0)));
 
+  const selectOption = (question: Question, optionId: number) => {
+    setAnswers((prev) => ({ ...prev, [question.id]: optionId }));
+    persist(question.id, { selected_option_id: optionId });
+  };
+
   const toggleMark = () => {
     const q = questions[current];
     if (!q) return;
-    setMarked((prev) => (prev.includes(q.id) ? prev.filter((id) => id !== q.id) : [...prev, q.id]));
+    const nextMarked = !marked.includes(q.id);
+    setMarked((prev) => (nextMarked ? [...prev, q.id] : prev.filter((id) => id !== q.id)));
+    persist(q.id, { marked_for_review: nextMarked });
   };
 
   const clearResponse = () => {
@@ -154,6 +228,7 @@ const AttemptExam = () => {
       delete next[q.id];
       return next;
     });
+    persist(q.id, { selected_option_id: null });
   };
 
   const saveAndNext = () => {
@@ -161,6 +236,14 @@ const AttemptExam = () => {
   };
 
   const timerClass = timeLeft <= 60 ? 'timer is-critical' : timeLeft <= 300 ? 'timer is-warn' : 'timer';
+
+  const saveStatus = pendingSaves > 0
+    ? 'Saving…'
+    : saveError
+      ? 'Not saved'
+      : savedCount > 0
+        ? 'All answers saved'
+        : 'Answers save as you select';
 
   // ── Post-submission ───────────────────────────────────────
   if (submitted) {
@@ -276,11 +359,25 @@ const AttemptExam = () => {
         <span className="item spacer">
           Maximum marks <strong>{totalMarks}</strong>
         </span>
+        <span className="item" aria-live="polite">
+          <span
+            className={pendingSaves > 0 ? 'badge badge-info' : saveError ? 'badge badge-bad' : 'badge badge-ok'}
+          >
+            {saveStatus}
+          </span>
+        </span>
       </div>
 
       <div className="exam-body">
         <div className="exam-main">
           {error && <div className="notice notice-error">{error}</div>}
+          {saveError && <div className="notice notice-error">{saveError}</div>}
+          {resumed && (
+            <div className="notice notice-info">
+              Resumed this attempt. {answeredCount} saved answer{answeredCount === 1 ? '' : 's'} and{' '}
+              {marked.length} review flag{marked.length === 1 ? '' : 's'} restored — you can continue where you stopped.
+            </div>
+          )}
 
           <section className="q-panel">
             <div className="q-panel-head">
@@ -288,7 +385,13 @@ const AttemptExam = () => {
                 Question {current + 1} of {total}
               </span>
               <span className="q-marks">
-                Marks: <strong>{q?.marks ?? 0}</strong> · Single correct answer
+                Marks: <strong>{q?.marks ?? 0}</strong>
+                {negative > 0 && (
+                  <>
+                    {' '}· Negative: <strong>−{negative}</strong>
+                  </>
+                )}{' '}
+                · Single correct answer
               </span>
             </div>
 
@@ -305,7 +408,7 @@ const AttemptExam = () => {
                         name={`q-${q.id}`}
                         value={opt.id}
                         checked={selected}
-                        onChange={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.id }))}
+                        onChange={() => selectOption(q, opt.id)}
                       />
                       <span className="option-key">{LETTERS[oi] ?? oi + 1}</span>
                       <span className="option-text">{opt.content}</span>
@@ -413,8 +516,17 @@ const AttemptExam = () => {
           <div className="side-block">
             <div className="palette-title">Instructions</div>
             <p className="hint" style={{ lineHeight: 1.6 }}>
-              Select one option per question. Use <strong>Mark for review</strong> to flag a question and return to it.
-              The examination is submitted automatically when the timer reaches zero.
+              Select one option per question. Every selection is saved immediately, so a refresh or a dropped
+              connection does not lose your answers — reopening the paper brings them back.
+              Use <strong>Mark for review</strong> to flag a question and return to it.
+              {negative > 0 && (
+                <>
+                  {' '}Each wrong answer deducts <strong>{negative}</strong> mark{negative === 1 ? '' : 's'};
+                  an unanswered question deducts nothing.
+                </>
+              )}
+              {exam.shuffle_questions && <> Questions are served in a randomised order for each candidate.</>}
+              {' '}The examination is submitted automatically when the timer reaches zero.
             </p>
           </div>
         </aside>
@@ -450,6 +562,16 @@ const AttemptExam = () => {
                     <td>Marked for review</td>
                     <td>{marked.length}</td>
                   </tr>
+                  <tr>
+                    <td>Maximum marks</td>
+                    <td>{totalMarks}</td>
+                  </tr>
+                  {negative > 0 && (
+                    <tr>
+                      <td>Negative marking</td>
+                      <td>−{negative} per wrong answer</td>
+                    </tr>
+                  )}
                   <tr>
                     <td>Time remaining</td>
                     <td>{fmtClock(timeLeft)}</td>
