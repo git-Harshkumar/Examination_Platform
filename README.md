@@ -309,6 +309,28 @@ on one client obtained with `pool.connect()`. No change is needed — but the sh
 not support prepared statements in transaction mode, and session state does not carry between
 statements, so named prepared statements, `SET`, `LISTEN` or advisory locks would break there.
 
+Render's own guide recommends transaction mode for request/response web services and session
+mode for processes that depend on session state. This app is set up for session mode because
+that is what was asked for, and because it keeps the connection behaving like a direct one.
+If you would rather follow Render's default, change the port in `DATABASE_URL` from `5432` to
+`6543`; nothing else in the code needs to change, per the caveats above.
+
+### Connection budget
+
+Session-mode clients each hold one backend connection for as long as the client keeps it open,
+and those count against the database's `max_connections`. Transaction-mode clients count
+against the pooler's client limit instead. Either way:
+
+```
+max instances x DB_POOL_MAX  <=  the limit for the mode you use
+```
+
+A Supabase Small compute instance allows 90 direct connections and 400 pooler clients, so one
+Render instance with `DB_POOL_MAX=5` is comfortable. Raise the pool only after checking that
+math, and remember every extra instance opens its own pool.
+
+Reference: [How to connect a Render service to Supabase Postgres](https://render.com/articles/how-to-connect-a-render-service-to-supabase-postgres).
+
 ### Connection settings in the code
 
 `backend/src/config/db.js` is the only place the database is configured:
